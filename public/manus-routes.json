@@ -1,0 +1,6 @@
+{
+  "routes": [
+    { "path": "/", "title": "PwoGram" },
+    { "path": "/evenement/:id", "title": "PwoGram — événement" }
+  ]
+}

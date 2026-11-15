@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1120" role="img" aria-label="KARAOKÉ">
+      <rect width="900" height="1120" fill="#FFC83D"/>
+      <circle cx="700" cy="190" r="280" fill="#B77CFF" opacity=".96"/>
+      <circle cx="95" cy="860" r="250" fill="#0A1030" opacity=".9"/>
+      <path d="M0 720C210 570 430 940 900 650V1120H0Z" fill="#B77CFF" opacity=".84"/>
+      <path d="M0 0H900V140C580 250 380 30 0 250Z" fill="#0A1030" opacity=".18"/>
+      <text x="70" y="120" font-family="Arial,sans-serif" font-size="34" font-weight="700" letter-spacing="5" fill="#0A1030">PWOGRAM / EXEMPLE</text>
+      <text x="70" y="815" font-family="Arial,sans-serif" font-size="82" font-weight="900" letter-spacing="2" fill="#0A1030">KARAOKÉ</text>
+      <text x="72" y="875" font-family="Arial,sans-serif" font-size="27" letter-spacing="4" fill="#0A1030" opacity=".9">HAÏTI · 2026—27</text>
+      <rect x="72" y="950" width="170" height="10" rx="5" fill="#0A1030"/>
+      <rect x="72" y="980" width="280" height="10" rx="5" fill="#0A1030" opacity=".45"/>
+    </svg>
