@@ -235,7 +235,7 @@ function bindEvents() {
   document.querySelector('#language-toggle')?.addEventListener('click', () => { state.lang = state.lang === 'kre' ? 'fr' : 'kre'; localStorage.setItem('pwogram-language', state.lang); render(); });
   document.querySelector('#theme-toggle')?.addEventListener('click', () => { state.theme = state.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('pwogram-theme', state.theme); render(); });
   document.querySelector('#menu-toggle')?.addEventListener('click', () => { state.menuOpen = !state.menuOpen; render(); });
-  document.querySelectorAll('[data-close-menu]').forEach((link) => link.addEventListener('click', () => { state.menuOpen = false; }));
+  document.querySelectorAll('[data-close-menu]').forEach((link) => link.addEventListener('click', () => { state.menuOpen = false; document.querySelector('.mobile-menu')?.classList.remove('is-open'); }));
   document.querySelector('#filter-trigger')?.addEventListener('click', () => { state.filtersOpen = !state.filtersOpen; render(); });
   document.querySelector('#clear-filters')?.addEventListener('click', clearFilters);
   document.querySelector('#empty-clear')?.addEventListener('click', clearFilters);
