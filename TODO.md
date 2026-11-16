@@ -25,3 +25,13 @@
 - [x] L'application est mobile-first, responsive, accessible avec cibles tactiles d'au moins 44 px et contraste conforme à la palette fournie.
 - [x] Le manifeste `/manus-routes.json` décrit les routes publiques.
 - [x] Le projet passe le build et est sauvegardé dans un checkpoint Manus.
+
+## Bêta publique de démonstration
+- [x] Le serveur et la base persistante sont activés ; les comptes promoteurs utilisent une session serveur et acceptent un e-mail ou un numéro de téléphone.
+- [x] Le visiteur peut consulter sans compte ; le promoteur peut ouvrir `/promoteur`, proposer un événement et voir uniquement les événements associés à son compte ; l’administrateur peut ouvrir `/admin` et dispose d’actions séparées.
+- [x] Les placements de démonstration affichent Gwo evènman pour la première place, Sponsorisé pour les places payantes, et un statut standard pour les autres ; les règles Premier payé, premier servi, montée sans avantages et liste d’attente sont expliquées dans l’espace promoteur.
+- [x] Les événements passés sont exclus de la liste publique ; les placements confirmés expirent automatiquement côté serveur et les événements approuvés passés sont retirés.
+- [x] Les clics fiche, WhatsApp, Instagram, Pataje et Pwograme sont enregistrés sans données personnelles ; le promoteur voit ses compteurs et le tableau administrateur voit visites du jour, validation, paiements, signalements et tâches automatiques.
+- [x] Le tableau administrateur permet Apwouve, Refize, Wè, Konfime peman et le basculement des tâches automatiques ; la validation d’événement et la confirmation de paiement restent manuelles au début.
+- [x] Le conteneur de publication, la route `/health`, le routage serveur et les routes `/promoteur` et `/admin` sont configurés pour une publication bêta publique.
+- [ ] Après publication, créer le compte propriétaire avec l’adresse administrateur configurée et vérifier le parcours de confirmation manuelle d’un paiement et d’une soumission réelle.

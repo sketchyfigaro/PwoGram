@@ -1,0 +1,27 @@
+import mysql from 'mysql2/promise';
+
+const databaseUrl = process.env.DATABASE_URL || process.env.DRIZZLE_DATABASE_URL;
+if (!databaseUrl) throw new Error('DATABASE_URL is required when the database feature is enabled');
+export const pool = mysql.createPool({ uri: databaseUrl, waitForConnections: true, connectionLimit: 5, queueLimit: 0, enableKeepAlive: true });
+
+const statements = [
+  `CREATE TABLE IF NOT EXISTS users (id VARCHAR(36) PRIMARY KEY, email VARCHAR(254) NOT NULL UNIQUE, password_hash VARCHAR(255) NOT NULL, created_at DATETIME NOT NULL) ENGINE=InnoDB`,
+  `CREATE TABLE IF NOT EXISTS roles (user_id VARCHAR(36) PRIMARY KEY, role ENUM('promoter','admin') NOT NULL DEFAULT 'promoter', created_at DATETIME NOT NULL, CONSTRAINT roles_user_fk FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE) ENGINE=InnoDB`,
+  `CREATE TABLE IF NOT EXISTS sessions (token_hash VARCHAR(128) PRIMARY KEY, user_id VARCHAR(36) NOT NULL, expires_at BIGINT NOT NULL, created_at DATETIME NOT NULL, CONSTRAINT sessions_user_fk FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE, INDEX sessions_expiry_idx (expires_at)) ENGINE=InnoDB`,
+  `CREATE TABLE IF NOT EXISTS events (id VARCHAR(80) PRIMARY KEY, owner_id VARCHAR(36) NULL, name_kre VARCHAR(180) NOT NULL, name_fr VARCHAR(180) NOT NULL, description_kre TEXT NOT NULL, description_fr TEXT NOT NULL, event_date DATE NOT NULL, event_time VARCHAR(20) NOT NULL, department VARCHAR(80) NULL, city VARCHAR(120) NULL, zone VARCHAR(120) NULL, price_kre VARCHAR(80) NOT NULL, price_fr VARCHAR(80) NOT NULL, categories_json TEXT NOT NULL, online TINYINT(1) NOT NULL DEFAULT 0, status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending', requested_tier VARCHAR(32) NOT NULL DEFAULT 'standard', paid_status ENUM('unpaid','pending','confirmed','expired') NOT NULL DEFAULT 'unpaid', tier_expires_at DATETIME NULL, created_at DATETIME NOT NULL, CONSTRAINT events_owner_fk FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE SET NULL, INDEX events_status_date_idx (status, event_date), INDEX events_owner_idx (owner_id)) ENGINE=InnoDB`,
+  `CREATE TABLE IF NOT EXISTS metrics (id BIGINT AUTO_INCREMENT PRIMARY KEY, event_id VARCHAR(80) NOT NULL, action ENUM('view','whatsapp','instagram','share','schedule') NOT NULL, referrer VARCHAR(512) NULL, created_at DATETIME NOT NULL, INDEX metrics_event_action_idx (event_id, action), INDEX metrics_created_idx (created_at)) ENGINE=InnoDB`,
+  `CREATE TABLE IF NOT EXISTS reports (id VARCHAR(36) PRIMARY KEY, event_id VARCHAR(80) NOT NULL, note VARCHAR(500) NOT NULL, status ENUM('open','removed','resolved') NOT NULL DEFAULT 'open', created_at DATETIME NOT NULL, INDEX reports_status_idx (status)) ENGINE=InnoDB`,
+  `CREATE TABLE IF NOT EXISTS automation_settings (setting_key VARCHAR(80) PRIMARY KEY, enabled TINYINT(1) NOT NULL DEFAULT 1, updated_at DATETIME NOT NULL) ENGINE=InnoDB`,
+];
+
+export const ready = (async () => {
+  for (const statement of statements) await pool.query(statement);
+  await pool.query(`INSERT IGNORE INTO automation_settings (setting_key, enabled, updated_at) VALUES ('remove_past_events', 1, NOW())`);
+  await pool.query(`INSERT IGNORE INTO automation_settings (setting_key, enabled, updated_at) VALUES ('expire_placements', 1, NOW())`);
+  await pool.query(`INSERT IGNORE INTO automation_settings (setting_key, enabled, updated_at) VALUES ('promote_waitlist', 1, NOW())`);
+  await pool.query(`INSERT IGNORE INTO automation_settings (setting_key, enabled, updated_at) VALUES ('send_reminders', 1, NOW())`);
+  await pool.query(`INSERT IGNORE INTO automation_settings (setting_key, enabled, updated_at) VALUES ('moderate_spam', 1, NOW())`);
+})();
+
+export async function query(sql, params = []) { await ready; return pool.execute(sql, params); }
+export async function closeDb() { await pool.end(); }

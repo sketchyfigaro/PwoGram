@@ -1,6 +1,8 @@
 {
   "routes": [
     { "path": "/", "title": "PwoGram" },
-    { "path": "/evenement/:id", "title": "PwoGram — événement" }
+    { "path": "/evenement/:id", "title": "PwoGram — événement" },
+    { "path": "/promoteur", "title": "PwoGram — promoteur" },
+    { "path": "/admin", "title": "PwoGram — administration" }
   ]
 }
