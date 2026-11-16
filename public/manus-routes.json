@@ -3,6 +3,7 @@
     { "path": "/", "title": "PwoGram" },
     { "path": "/evenement/:id", "title": "PwoGram — événement" },
     { "path": "/promoteur", "title": "PwoGram — promoteur" },
-    { "path": "/admin", "title": "PwoGram — administration" }
+    { "path": "/admin", "title": "PwoGram — administration" },
+    { "path": "/regles", "title": "PwoGram — règles d’utilisation" }
   ]
 }
