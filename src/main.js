@@ -366,7 +366,7 @@ function bindEvents() {
   document.querySelector('#auth-header-trigger')?.addEventListener('click', () => { state.authError = ''; state.authModal = state.authUser ? 'account' : 'login'; render(); });
   document.querySelectorAll('[data-auth-open]').forEach((button) => button.addEventListener('click', () => { state.authMode = button.dataset.authOpen; state.authError = ''; state.authModal = 'form'; state.menuOpen = false; render(); }));
   document.querySelectorAll('[data-auth-switch]').forEach((button) => button.addEventListener('click', () => { state.authMode = button.dataset.authSwitch; state.authError = ''; render(); }));
-  document.querySelectorAll('[data-auth-close]').forEach((element) => element.addEventListener('click', (event) => { if (event.target === element || event.currentTarget === element) { state.authModal = null; state.authError = ''; render(); } }));
+  document.querySelectorAll('[data-auth-close]').forEach((element) => element.addEventListener('click', (event) => { if (event.target === element) { state.authModal = null; state.authError = ''; render(); } }));
   document.querySelector('#auth-form')?.addEventListener('submit', (event) => { event.preventDefault(); submitAuth(event.currentTarget); });
   document.querySelectorAll('[data-logout]').forEach((button) => button.addEventListener('click', logout));
   document.querySelector('[data-account]')?.addEventListener('click', () => { state.authModal = 'account'; state.menuOpen = false; render(); });
