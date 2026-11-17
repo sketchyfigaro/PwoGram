@@ -203,8 +203,14 @@ h3 { margin-bottom: 12px; font-size: 22px; line-height: 1.04; letter-spacing: -.
 .admin-list { display: grid; gap: 1px; background: var(--line); }
 .admin-row, .promoter-event { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 0; background: var(--surface); }
 .admin-row strong, .promoter-event strong { font-size: 14px; }
+.admin-row-main { min-width: 0; }
+.admin-detail { margin-top: 8px; color: var(--muted); font-size: 11px; }
+.admin-detail summary { width: fit-content; color: var(--gold); cursor: pointer; font-weight: 700; }
+.admin-detail p { margin-top: 7px; }
+.admin-confirmed { align-self: center; color: var(--gold); font-size: 11px; font-weight: 700; }
 .row-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 6px; }
 .row-actions .button { min-height: 38px; padding: 0 10px; font-size: 11px; }
+.row-actions .button:disabled { opacity: .45; cursor: not-allowed; }
 .promoter-event { display: block; border-top: 1px solid var(--line); }
 .stats-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .stats-row span { padding: 7px 9px; color: var(--muted); background: var(--surface-2); border-radius: 6px; font-size: 11px; }

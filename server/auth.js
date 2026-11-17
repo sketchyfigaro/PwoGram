@@ -20,7 +20,7 @@ async function publicUser(userId) { const [rows] = await query('SELECT u.id, u.e
 async function createSession(userId, res) { const token = randomBytes(32).toString('base64url'); const expiresAt = Date.now() + SESSION_TTL_MS; await query('DELETE FROM sessions WHERE expires_at <= ?', [Date.now()]); await query('INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)', [hashToken(token), userId, expiresAt, nowISO()]); res.setHeader('Set-Cookie', cookieValue(token, Math.floor(SESSION_TTL_MS / 1000))); }
 export async function currentUser(req) { const token = parseCookies(req).pwogram_session; if (!token) return null; const [rows] = await query('SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > ?', [hashToken(token), Date.now()]); return rows[0] ? publicUser(rows[0].user_id) : null; }
 export async function requireUser(req, res, roles = []) { const user = await currentUser(req); if (!user) { fail(res, 401, 'auth_required'); return null; } if (roles.length && !roles.includes(user.role)) { fail(res, 403, 'forbidden'); return null; } return user; }
-function requireSameOrigin(req, res) { const site = req.headers['sec-fetch-site']; if (site && !['same-origin', 'same-site', 'none'].includes(site)) { fail(res, 403, 'cross_site_request'); return false; } return true; }
+export function requireSameOrigin(req, res) { const site = req.headers['sec-fetch-site']; if (site && !['same-origin', 'same-site', 'none'].includes(site)) { fail(res, 403, 'cross_site_request'); return false; } return true; }
 
 export async function handleAuthRequest(req, res, next) {
   if (!req.url?.startsWith('/api/auth')) return next?.();
