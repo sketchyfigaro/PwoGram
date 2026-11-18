@@ -3,9 +3,12 @@ import { query, ready } from './db.js';
 import { currentUser, fail, readBody, requireSameOrigin, requireUser, sendJson } from './auth.js';
 
 const actions = new Set(['view', 'whatsapp', 'instagram', 'share', 'schedule']);
+const clickTypes = new Set(['vue', 'whatsapp', 'instagram', 'pataje', 'google', 'apple', 'outlook']);
 const tiers = { gold: { label: 'Gwo evènman', capacity: 1, days: 7 }, red: { label: 'Sponsorisé', capacity: 3, days: 15 }, blue: { label: 'Sponsorisé', capacity: 6, days: 22 }, standard: { label: 'Òdinè', capacity: 0, days: 0 } };
 function nowSQL() { return new Date().toISOString().slice(0, 19).replace('T', ' '); }
 function safeText(value, max) { return String(value || '').trim().slice(0, max); }
+function normalizePhone(value) { const raw = safeText(value, 40); if (!raw) return null; const digits = raw.replace(/\D/g, ''); if (digits.length === 8) return `+509${digits}`; if (digits.length === 11 && digits.startsWith('509')) return `+${digits}`; return null; }
+function normalizeInstagram(value) { const raw = safeText(value, 255).replace(/^@/, ''); if (!raw) return null; const match = raw.match(/^(?:https?:\/\/)?(?:www\.)?instagram\.com\/([A-Za-z0-9._]+)\/?(?:\?.*)?$/i) || raw.match(/^([A-Za-z0-9._]+)$/); return match ? `https://www.instagram.com/${match[1]}/` : null; }
 function decodeEvent(row) { return { ...row, categories: JSON.parse(row.categories_json || '[]'), online: Boolean(row.online) }; }
 async function runAutomations() {
   await query("UPDATE events SET paid_status = 'expired' WHERE tier_expires_at IS NOT NULL AND tier_expires_at <= NOW() AND paid_status = 'confirmed'");
@@ -16,6 +19,8 @@ async function track(req, res) {
   const body = await readBody(req); const eventId = safeText(body.eventId, 80); const action = safeText(body.action, 20); if (!eventId || !actions.has(action)) return fail(res, 400, 'invalid_metric');
   await query('INSERT INTO metrics (event_id, action, referrer, created_at) VALUES (?, ?, ?, ?)', [eventId, action, safeText(body.referrer, 512) || null, nowSQL()]); return sendJson(res, 201, { ok: true });
 }
+
+async function trackClick(req, res) { const body = await readBody(req); const eventId = safeText(body.eventId, 80); const type = safeText(body.type, 20); if (!eventId || !clickTypes.has(type)) return fail(res, 400, 'invalid_click'); await query('INSERT INTO clics (event_id, type, created_at) VALUES (?, ?, ?)', [eventId, type, nowSQL()]); return sendJson(res, 201, { ok: true }); }
 
 async function promoterDashboard(req, res) {
   const user = await requireUser(req, res, ['promoter', 'admin']); if (!user) return;
@@ -33,8 +38,8 @@ async function promoterDashboard(req, res) {
 async function createEvent(req, res) {
   const user = await requireUser(req, res, ['promoter', 'admin']); if (!user) return;
   const body = await readBody(req); const id = `${Date.now()}-${randomUUID().slice(0, 8)}`; const categories = Array.isArray(body.categories) ? body.categories.slice(0, 3).map((item) => safeText(item, 40)) : [];
-  const nameKre = safeText(body.nameKre, 180); const nameFr = safeText(body.nameFr, 180); if (!nameKre || !nameFr || !body.date || !body.time) return fail(res, 400, 'missing_event_fields');
-  await query(`INSERT INTO events (id, owner_id, name_kre, name_fr, description_kre, description_fr, event_date, event_time, department, city, zone, price_kre, price_fr, categories_json, online, status, requested_tier, paid_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, 'unpaid', ?)`, [id, user.id, nameKre, nameFr, safeText(body.descriptionKre, 2000), safeText(body.descriptionFr, 2000), body.date, safeText(body.time, 20), safeText(body.department, 80) || null, safeText(body.city, 120) || null, safeText(body.zone, 120) || null, safeText(body.priceKre, 80) || 'Gratis', safeText(body.priceFr, 80) || 'Gratuit', JSON.stringify(categories), body.online ? 1 : 0, ['gold', 'red', 'blue'].includes(body.tier) ? body.tier : 'standard', nowSQL()]); return sendJson(res, 201, { ok: true, id, status: 'pending' });
+  const nameKre = safeText(body.nameKre, 180); const nameFr = safeText(body.nameFr, 180); const allDay = Boolean(body.allDay); if (!nameKre || !nameFr || !body.date || (!body.time && !allDay)) return fail(res, 400, 'missing_event_fields'); const whatsapp = normalizePhone(body.whatsappPhone); const instagram = normalizeInstagram(body.instagram); if (body.whatsappPhone && !whatsapp) return fail(res, 400, 'invalid_whatsapp'); if (body.instagram && !instagram) return fail(res, 400, 'invalid_instagram');
+  await query(`INSERT INTO events (id, owner_id, name_kre, name_fr, description_kre, description_fr, event_date, event_time, end_time, all_day, department, city, zone, price_kre, price_fr, whatsapp_phone, instagram_url, categories_json, online, status, requested_tier, paid_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, 'unpaid', ?)`, [id, user.id, nameKre, nameFr, safeText(body.descriptionKre, 2000), safeText(body.descriptionFr, 2000), body.date, allDay ? null : safeText(body.time, 20), allDay ? null : safeText(body.endTime, 20) || null, allDay ? 1 : 0, safeText(body.department, 80) || null, safeText(body.city, 120) || null, safeText(body.zone, 120) || null, safeText(body.priceKre, 80) || 'Gratis', safeText(body.priceFr, 80) || 'Gratuit', whatsapp, instagram, JSON.stringify(categories), body.online ? 1 : 0, ['gold', 'red', 'blue'].includes(body.tier) ? body.tier : 'standard', nowSQL()]); return sendJson(res, 201, { ok: true, id, status: 'pending', whatsapp, instagram });
 }
 
 async function adminOverview(req, res) {
@@ -61,6 +66,7 @@ export async function handleApiRequest(req, res, next) {
     await runAutomations();
     const url = new URL(req.url, 'http://localhost');
     if (req.method === 'POST' && url.pathname === '/api/analytics') return track(req, res);
+    if (req.method === 'POST' && url.pathname === '/api/clics') return trackClick(req, res);
     if (req.method === 'GET' && url.pathname === '/api/promoter/dashboard') return promoterDashboard(req, res);
     if (req.method === 'POST' && url.pathname === '/api/events') return createEvent(req, res);
     if (req.method === 'GET' && url.pathname === '/api/admin/overview') return adminOverview(req, res);
