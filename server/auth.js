@@ -16,7 +16,7 @@ export function sendJson(res, status, body, extraHeaders = {}) { const payload =
 export function fail(res, status, code) { return sendJson(res, status, { ok: false, code }); }
 export function validIdentifier(value) { return value.length <= 254 && (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) || /^\+?[0-9][0-9\s().-]{7,24}$/.test(value)); }
 export function readBody(req) { return new Promise((resolveBody, reject) => { let raw = ''; let size = 0; req.on('data', (chunk) => { size += chunk.length; if (size > MAX_BODY_BYTES) { reject(Object.assign(new Error('body_too_large'), { code: 'body_too_large' })); req.destroy(); return; } raw += chunk; }); req.on('end', () => { try { resolveBody(raw ? JSON.parse(raw) : {}); } catch { reject(Object.assign(new Error('invalid_json'), { code: 'invalid_json' })); } }); req.on('error', reject); }); }
-async function publicUser(userId) { const [rows] = await query('SELECT u.id, u.email, COALESCE(r.role, \'promoter\') AS role FROM users u LEFT JOIN roles r ON r.user_id = u.id WHERE u.id = ?', [userId]); return rows[0] || null; }
+async function publicUser(userId) { const [rows] = await query('SELECT u.id, u.email, COALESCE(r.role, \'user\') AS role FROM users u LEFT JOIN roles r ON r.user_id = u.id WHERE u.id = ?', [userId]); return rows[0] || null; }
 async function createSession(userId, res) { const token = randomBytes(32).toString('base64url'); const expiresAt = Date.now() + SESSION_TTL_MS; await query('DELETE FROM sessions WHERE expires_at <= ?', [Date.now()]); await query('INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)', [hashToken(token), userId, expiresAt, nowISO()]); res.setHeader('Set-Cookie', cookieValue(token, Math.floor(SESSION_TTL_MS / 1000))); }
 export async function currentUser(req) { const token = parseCookies(req).pwogram_session; if (!token) return null; const [rows] = await query('SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > ?', [hashToken(token), Date.now()]); return rows[0] ? publicUser(rows[0].user_id) : null; }
 export async function requireUser(req, res, roles = []) { const user = await currentUser(req); if (!user) { fail(res, 401, 'auth_required'); return null; } if (roles.length && !roles.includes(user.role)) { fail(res, 403, 'forbidden'); return null; } return user; }
@@ -30,13 +30,13 @@ export async function handleAuthRequest(req, res, next) {
     const url = new URL(req.url, 'http://localhost');
     if (req.method === 'GET' && url.pathname === '/api/auth/me') return sendJson(res, 200, { ok: true, user: await currentUser(req) });
     if (req.method === 'POST' && url.pathname === '/api/auth/register') {
-      const body = await readBody(req); const email = String(body.email || '').trim().toLowerCase(); const password = String(body.password || '');
+      const body = await readBody(req); const email = String(body.email || '').trim().toLowerCase(); const password = String(body.password || ''); const accountType = ['user', 'promoter'].includes(body.accountType) ? body.accountType : 'user';
       if (!validIdentifier(email)) return fail(res, 400, 'invalid_email');
       if (password.length < 8 || password.length > 128) return fail(res, 400, 'invalid_password');
       const [existing] = await query('SELECT id FROM users WHERE email = ?', [email]); if (existing.length) return fail(res, 409, 'email_in_use');
       const id = randomUUID(); const now = nowISO();
       await query('INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)', [id, email, hashPassword(password), now]);
-      await query('INSERT INTO roles (user_id, role, created_at) VALUES (?, ?, ?)', [id, email === ADMIN_EMAIL ? 'admin' : 'promoter', now]);
+      await query('INSERT INTO roles (user_id, role, created_at) VALUES (?, ?, ?)', [id, email === ADMIN_EMAIL ? 'admin' : accountType, now]);
       await createSession(id, res); return sendJson(res, 201, { ok: true, user: await publicUser(id) });
     }
     if (req.method === 'POST' && url.pathname === '/api/auth/login') {

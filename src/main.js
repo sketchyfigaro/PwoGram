@@ -22,6 +22,7 @@ const state = {
   authUser: null,
   authModal: null,
   authMode: 'login',
+  accountType: 'promoter',
   authError: '',
   authSubmitting: false,
   dashboardError: '',
@@ -58,7 +59,7 @@ function eventCity(event) { return event.online ? t('onlineNoPlace') : getLabel(
 function eventDepartment(event) { return event.online ? '' : getLabel(getDepartment(event.department)); }
 function categoryLabel(id) { return getLabel(getCategory(id)); }
 function isWeekend(dateString) { const day = new Date(`${dateString}T12:00:00`).getDay(); return day === 0 || day === 6; }
-function roleLabel(role) { return role === 'admin' ? t('roleAdmin') : role === 'promoter' ? t('rolePromoter') : t('roleVisitor'); }
+function roleLabel(role) { return role === 'admin' ? t('roleAdmin') : role === 'promoter' ? t('rolePromoter') : t('accountUser'); }
 function isFreeEvent(event) { return String(event.price?.kre || '').toLocaleLowerCase() === 'gratis' || String(event.price?.fr || '').toLocaleLowerCase() === 'gratuit'; }
 function placementEvents() {
   const active = [...events].filter((item) => new Date(`${item.date}T${item.time || '00:00'}`) >= new Date('2026-11-15T12:00:00'));
@@ -288,7 +289,7 @@ async function loadDashboard(kind) {
   const endpoint = kind === 'admin' ? '/api/admin/overview' : '/api/promoter/dashboard';
   try {
     const response = await fetch(endpoint, { credentials: 'same-origin' }); const payload = await response.json();
-    if (!response.ok) { node.innerHTML = `<div class="dashboard-empty"><h2>${t('authRequired')}</h2><button class="button button-red" data-auth-open="login">${t('authLogin')}</button></div>`; bindEvents(); return; }
+    if (!response.ok) { node.innerHTML = `<div class="dashboard-empty"><h2>${response.status === 403 ? t('promoterOnly') : t('authRequired')}</h2><button class="button button-red" data-auth-open="login">${t('authLogin')}</button></div>`; bindEvents(); return; }
     if (kind === 'admin') {
       const summary = payload.summary;
       const labels = state.lang === 'fr' ? { status: 'Statut', payment: 'Paiement', date: 'Date', note: 'Note', active: 'Actif' } : { status: 'Estati', payment: 'Peman', date: 'Dat', note: 'Nòt', active: 'Aktif' };
@@ -337,12 +338,13 @@ function renderRules() {
 function renderAuthModal() {
   if (!state.authModal) return '';
   if (state.authModal === 'account' && state.authUser) {
-    return `<div class="auth-backdrop" data-auth-close><section class="auth-card account-card" role="dialog" aria-modal="true" aria-labelledby="account-title"><button class="auth-close" type="button" data-auth-close aria-label="${t('authClose')}">×</button><p class="eyebrow">${t('authAccount')}</p><h2 id="account-title">${t('authWelcome')}</h2><div class="account-summary"><div><span>${t('authEmail')}</span><strong>${escapeHTML(state.authUser.email)}</strong></div><div><span>${t('authRole')}</span><strong>${roleLabel(state.authUser.role)}</strong></div></div><p class="auth-security-note">${t('authSecurityNote')}</p><button class="button button-red auth-submit" type="button" data-dashboard="${state.authUser.role === 'admin' ? 'admin' : 'promoteur'}">${state.authUser.role === 'admin' ? 'Tablo administratè' : 'Espas pwomotè'}</button><button class="button button-outline auth-submit" type="button" data-logout>${t('authLogout')}</button></section></div>`;
+    const canDashboard = ['admin', 'promoter'].includes(state.authUser.role);
+    return `<div class="auth-backdrop" data-auth-close><section class="auth-card account-card" role="dialog" aria-modal="true" aria-labelledby="account-title"><button class="auth-close" type="button" data-auth-close aria-label="${t('authClose')}">×</button><p class="eyebrow">${t('authAccount')}</p><h2 id="account-title">${t('authWelcome')}</h2><div class="account-summary"><div><span>${t('authEmail')}</span><strong>${escapeHTML(state.authUser.email)}</strong></div><div><span>${t('authRole')}</span><strong>${roleLabel(state.authUser.role)}</strong></div></div><p class="auth-security-note">${canDashboard ? (state.authUser.role === 'admin' ? t('adminManualNote') : t('promoterAccountNote')) : `${t('userAccountNote')} ${t('promoterOnly')}`}</p>${canDashboard ? `<button class="button button-red auth-submit" type="button" data-dashboard="${state.authUser.role === 'admin' ? 'admin' : 'promoteur'}">${state.authUser.role === 'admin' ? 'Tablo administratè' : 'Espas pwomotè'}</button>` : ''}<button class="button button-outline auth-submit" type="button" data-logout>${t('authLogout')}</button></section></div>`;
   }
   const isRegister = state.authMode === 'register';
-  return `<div class="auth-backdrop" data-auth-close><section class="auth-card" role="dialog" aria-modal="true" aria-labelledby="auth-title"><button class="auth-close" type="button" data-auth-close aria-label="${t('authClose')}">×</button><p class="eyebrow">${isRegister ? t('authRegister') : t('authLogin')}</p><h2 id="auth-title">${isRegister ? t('authRegister') : t('authLogin')}</h2><p class="auth-intro">${isRegister ? t('authRegisterSubmit') : t('authWelcome')}</p>${state.authError ? `<div class="auth-error" role="alert">${escapeHTML(state.authError)}</div>` : ''}<form id="auth-form" class="auth-form"><label>${state.lang === 'fr' ? 'E-mail ou téléphone' : 'Imèl oswa telefòn'}<input name="email" type="text" inputmode="email" autocomplete="username" required maxlength="254" /></label><label>${t('authPassword')}<input name="password" type="password" autocomplete="${isRegister ? 'new-password' : 'current-password'}" required minlength="8" maxlength="128" /></label>${isRegister ? `<label>${t('authPasswordConfirm')}<input name="passwordConfirm" type="password" autocomplete="new-password" required minlength="8" maxlength="128" /><small>${t('authPasswordHint')}</small></label>` : ''}<button class="button button-red auth-submit" type="submit" ${state.authSubmitting ? 'disabled' : ''}>${state.authSubmitting ? t('authLoading') : isRegister ? t('authRegisterSubmit') : t('authLoginSubmit')}</button></form><button class="auth-switch" type="button" data-auth-switch="${isRegister ? 'login' : 'register'}">${isRegister ? t('authSwitchToLogin') : t('authSwitchToRegister')}</button></section></div>`;
+  const accountChoice = isRegister ? `<fieldset class="account-type-choice"><legend>${t('account_type_choice')}</legend><p>${t('accountTypeHint')}</p><label><input type="radio" name="accountType" value="user" ${state.accountType === 'user' ? 'checked' : ''} /> ${t('accountUser')}</label><label><input type="radio" name="accountType" value="promoter" ${state.accountType === 'promoter' ? 'checked' : ''} /> ${t('accountPromoter')}</label><small id="account-type-note">${state.accountType === 'promoter' ? t('promoterAccountNote') : t('userAccountNote')}</small></fieldset>` : '';
+  return `<div class="auth-backdrop" data-auth-close><section class="auth-card" role="dialog" aria-modal="true" aria-labelledby="auth-title"><button class="auth-close" type="button" data-auth-close aria-label="${t('authClose')}">×</button><p class="eyebrow">${isRegister ? t('authRegister') : t('authLogin')}</p><h2 id="auth-title">${isRegister ? t('authRegister') : t('authLogin')}</h2><p class="auth-intro">${isRegister ? t('authRegisterSubmit') : t('authWelcome')}</p>${state.authError ? `<div class="auth-error" role="alert">${escapeHTML(state.authError)}</div>` : ''}<form id="auth-form" class="auth-form"><label>${state.lang === 'fr' ? 'E-mail ou téléphone' : 'Imèl oswa telefòn'}<input name="email" type="text" inputmode="email" autocomplete="username" required maxlength="254" /></label><label>${t('authPassword')}<input name="password" type="password" autocomplete="${isRegister ? 'new-password' : 'current-password'}" required minlength="8" maxlength="128" /></label>${isRegister ? `<label>${t('authPasswordConfirm')}<input name="passwordConfirm" type="password" autocomplete="new-password" required minlength="8" maxlength="128" /><small>${t('authPasswordHint')}</small></label>${accountChoice}` : ''}<button class="button button-red auth-submit" type="submit" ${state.authSubmitting ? 'disabled' : ''}>${state.authSubmitting ? t('authLoading') : isRegister ? t('authCreateAccount') : t('authLoginSubmit')}</button></form><button class="auth-switch" type="button" data-auth-switch="${isRegister ? 'login' : 'register'}">${isRegister ? t('authSwitchToLogin') : t('authSwitchToRegister')}</button></section></div>`;
 }
-
 function renderLightbox() {
   if (!state.lightboxEvent) return '';
   const event = state.lightboxEvent;
@@ -406,7 +408,7 @@ async function submitAuth(form) {
   state.authError = '';
   render();
   try {
-    const response = await fetch(`/api/auth/${state.authMode}`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });
+    const response = await fetch(`/api/auth/${state.authMode}`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, accountType: state.accountType }) });
     const payload = await response.json();
     if (!response.ok) { state.authError = t(authErrorKey[payload.code] || 'authServerError'); state.authSubmitting = false; render(); return; }
     state.authUser = payload.user;
@@ -485,12 +487,13 @@ function bindEvents() {
   document.querySelector('#auth-header-trigger')?.addEventListener('click', () => { state.authError = ''; state.authModal = state.authUser ? 'account' : 'login'; render(); });
   document.querySelectorAll('[data-auth-open]').forEach((button) => button.addEventListener('click', () => { state.authMode = button.dataset.authOpen; state.authError = ''; state.authModal = 'form'; state.menuOpen = false; render(); }));
   document.querySelectorAll('[data-auth-switch]').forEach((button) => button.addEventListener('click', () => { state.authMode = button.dataset.authSwitch; state.authError = ''; render(); }));
+  document.querySelectorAll('input[name="accountType"]').forEach((input) => input.addEventListener('change', (event) => { state.accountType = event.target.value === 'user' ? 'user' : 'promoter'; const note = document.querySelector('#account-type-note'); if (note) note.textContent = state.accountType === 'promoter' ? t('promoterAccountNote') : t('userAccountNote'); }));
   document.querySelectorAll('[data-auth-close]').forEach((element) => element.addEventListener('click', (event) => { if (event.target === element) { state.authModal = null; state.authError = ''; render(); } }));
   document.querySelector('#auth-form')?.addEventListener('submit', (event) => { event.preventDefault(); submitAuth(event.currentTarget); });
   document.querySelectorAll('[data-logout]').forEach((button) => button.addEventListener('click', logout));
   document.querySelector('[data-account]')?.addEventListener('click', () => { state.authModal = 'account'; state.menuOpen = false; render(); });
   document.querySelector('[data-dashboard]')?.addEventListener('click', (event) => { state.authModal = null; history.pushState({}, '', `/${event.currentTarget.dataset.dashboard}`); render(); });
-  document.querySelectorAll('[data-publish]').forEach((button) => button.addEventListener('click', () => { if (!state.authUser) { state.authMode = 'login'; state.authError = t('publishRequiresLogin'); state.authModal = 'form'; render(); } else { history.pushState({}, '', '/promoteur'); render(); } }));
+  document.querySelectorAll('[data-publish]').forEach((button) => button.addEventListener('click', () => { if (!state.authUser) { state.authMode = 'login'; state.authError = t('publishRequiresLogin'); state.authModal = 'form'; render(); } else if (state.authUser.role !== 'promoter' && state.authUser.role !== 'admin') { state.authModal = 'account'; render(); } else { history.pushState({}, '', '/promoteur'); render(); } }));
 }
 
 window.addEventListener('popstate', () => { state.selectedEvent = getEventFromPath(); render(); });
