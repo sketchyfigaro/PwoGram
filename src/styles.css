@@ -237,6 +237,8 @@ h3 { margin-bottom: 12px; font-size: 22px; line-height: 1.04; letter-spacing: -.
 .event-submit-form textarea { min-height: 90px; resize: vertical; }
 .event-submit-form input:focus, .event-submit-form textarea:focus, .event-submit-form select:focus { border-color: var(--gold); }
 .form-row { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.form-rules-note { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+.form-rules-link { color: var(--red-bright); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .form-status { min-height: 18px; margin: 0; color: var(--gold); font-size: 12px; }
 @keyframes reveal { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
 @media (min-width: 640px) { .header-inner, .mobile-menu, .site-footer { padding-left: 32px; padding-right: 32px; } .hero-section { padding: 60px 32px 78px; } .discovery-panel { padding: 24px 32px; } .featured-section { margin: 0 32px; } .events-section { padding-left: 32px; padding-right: 32px; } .feedback-section, .promoter-strip, .detail-page { margin-left: 32px; margin-right: 32px; } .events-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .event-card .poster-button img { height: 310px; } .feedback-section { grid-template-columns: 1.2fr 1fr; align-items: end; } .feedback-section form { justify-self: end; width: 100%; max-width: 430px; } .promoter-strip { flex-direction: row; justify-content: space-between; align-items: end; } .site-footer { grid-template-columns: auto 1fr auto; align-items: center; } .site-footer p { margin: 0 20px; } .action-row { grid-template-columns: repeat(3, 1fr); } }
