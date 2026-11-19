@@ -1,5 +1,6 @@
 import { translations, interpolate } from './i18n.js';
 import { categories, departments, events, getCategory, getCity, getDepartment } from './data.js';
+import { rules } from './rules.js';
 import './styles.css';
 
 const savedLanguage = localStorage.getItem('pwogram-language');
@@ -306,8 +307,31 @@ function renderFooter() {
   return `<footer class="site-footer"><div class="footer-logo"><span>Pwo</span><strong>Gram</strong></div><p>${t('footerLine')}</p><a class="footer-link" href="/regles">${t('footerRules')}</a></footer>`;
 }
 
+function renderRulesDocument(text) {
+  const lines = text.split(/\r?\n/);
+  let html = '';
+  let paragraph = [];
+  let list = [];
+  const flushParagraph = () => { if (paragraph.length) { html += `<p>${paragraph.map((line) => escapeHTML(line)).join('<br>')}</p>`; paragraph = []; } };
+  const flushList = () => { if (list.length) { html += `<ul>${list.map((item) => `<li>${escapeHTML(item)}</li>`).join('')}</ul>`; list = []; } };
+  lines.forEach((raw, index) => {
+    const line = raw.trim();
+    if (!line) { flushParagraph(); flushList(); return; }
+    if (line === '---') { flushParagraph(); flushList(); html += '<hr />'; return; }
+    if (line.startsWith('- ')) { flushParagraph(); list.push(line.slice(2)); return; }
+    flushList();
+    const section = line.match(/^(\d+(?:\.\d+)?)\.\s+(.+)$/);
+    if (section) { flushParagraph(); html += `<${section[1].includes('.') ? 'h3' : 'h2'}>${escapeHTML(line)}</${section[1].includes('.') ? 'h3' : 'h2'}>`; return; }
+    if (line === 'Akseptasyon règ ak kondisyon yo' || line === 'Acceptation des règles et des conditions') { flushParagraph(); html += `<h2>${escapeHTML(line)}</h2>`; return; }
+    if (index === 0) { flushParagraph(); html += `<h1>${escapeHTML(line)}</h1>`; return; }
+    paragraph.push(line);
+  });
+  flushParagraph(); flushList();
+  return html;
+}
+
 function renderRules() {
-  return `<main class="rules-page"><p class="eyebrow">PwoGram</p><h1>${t('rulesTitle')}</h1><p>${t('rulesBody')}</p><h2>${t('placementRulesTitle')}</h2><p>${t('placementRulesBody')}</p><button class="back-link" data-back>${t('back')}</button></main>`;
+  return `<main class="rules-page"><p class="eyebrow">PwoGram</p><article class="rules-document">${renderRulesDocument(rules[state.lang])}</article><button class="back-link" data-back>${t('back')}</button></main>`;
 }
 
 function renderAuthModal() {

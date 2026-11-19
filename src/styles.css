@@ -186,6 +186,14 @@ h3 { margin-bottom: 12px; font-size: 22px; line-height: 1.04; letter-spacing: -.
 .rules-page { padding: 60px 20px 90px; min-height: 60vh; }
 .rules-page h1 { font-size: clamp(40px, 8vw, 78px); margin-bottom: 20px; }
 .rules-page p:not(.eyebrow) { max-width: 680px; color: var(--muted); font-size: 17px; margin-bottom: 28px; }
+.rules-document { max-width: 860px; }
+.rules-document h1 { max-width: 800px; margin-bottom: 12px; }
+.rules-document h2 { margin: 46px 0 16px; font-size: clamp(25px, 4vw, 38px); line-height: 1.05; }
+.rules-document h3 { margin: 32px 0 12px; font-size: clamp(20px, 3vw, 28px); line-height: 1.1; }
+.rules-document p { max-width: 800px !important; margin: 0 0 18px !important; line-height: 1.7; }
+.rules-document ul { max-width: 760px; margin: 0 0 22px; padding-left: 24px; color: var(--muted); }
+.rules-document li { margin: 8px 0; line-height: 1.55; }
+.rules-document hr { border: 0; border-top: 1px solid var(--line); margin: 42px 0; }
 .dashboard-hero { padding: 28px 0 34px; border-bottom: 1px solid var(--line); }
 .dashboard-hero h1 { font-size: clamp(40px, 8vw, 78px); margin-bottom: 16px; }
 .dashboard-hero p:not(.eyebrow) { max-width: 620px; color: var(--muted); font-size: 16px; }
