@@ -87,6 +87,12 @@ h3 { margin-bottom: 12px; font-size: 22px; line-height: 1.04; letter-spacing: -.
 .poster-button { display: block; width: 100%; border: 0; padding: 0; overflow: hidden; position: relative; background: var(--surface-2); color: var(--text); border-radius: 13px; }
 .poster-button img { display: block; width: 100%; max-height: 420px; object-fit: contain; object-position: center; transition: transform .45s ease; }
 .poster-button:hover img { transform: scale(1.025); }
+.poster-file { min-height: 220px; display: grid; place-items: center; align-content: center; gap: 8px; padding: 24px; background: var(--surface-2); color: var(--text); text-align: center; }
+.poster-file-type { color: var(--red-bright); font-family: 'Unbounded', sans-serif; font-size: 34px; }
+.poster-file-name { max-width: 90%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+.file-field { display: grid; gap: 8px; color: var(--muted); font-size: 12px; }
+.file-field input[type="file"] { width: 100%; min-height: 48px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; color: var(--text); background: var(--surface); }
+.file-field small { color: var(--muted); font-size: 11px; }
 .poster-tag { position: absolute; top: 12px; left: 12px; padding: 5px 8px; background: var(--bg); color: var(--text); border-radius: 4px; font-size: 10px; font-weight: 700; letter-spacing: .08em; }
 .poster-open { position: absolute; right: 12px; bottom: 12px; width: 34px; height: 34px; display: grid; place-items: center; background: var(--red); color: #fff; border-radius: 50%; font-size: 17px; }
 .featured-stamp { position: absolute; right: -6px; top: -10px; width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; align-content: center; gap: 1px; background: var(--gold); color: var(--bg); transform: rotate(9deg); box-shadow: 0 10px 24px rgba(0,0,0,.2); text-align: center; }

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import Busboy from 'busboy';
 import { query, ready } from './db.js';
 import { currentUser, fail, readBody, requireSameOrigin, requireUser, sendJson } from './auth.js';
 import { departments } from '../src/data.js';
@@ -11,7 +12,42 @@ function safeText(value, max) { return String(value || '').trim().slice(0, max);
 function normalizePhone(value) { const raw = safeText(value, 40); if (!raw) return null; const digits = raw.replace(/\D/g, ''); if (digits.length === 8) return `+509${digits}`; if (digits.length === 11 && digits.startsWith('509')) return `+${digits}`; return null; }
 function normalizeInstagram(value) { const raw = safeText(value, 255).replace(/^@/, ''); if (!raw) return null; const match = raw.match(/^(?:https?:\/\/)?(?:www\.)?instagram\.com\/([A-Za-z0-9._]+)\/?(?:\?.*)?$/i) || raw.match(/^([A-Za-z0-9._]+)$/); return match ? `https://www.instagram.com/${match[1]}/` : null; }
 function validPlace(departmentId, cityId) { const department = departments.find((item) => item.id === departmentId); return Boolean(department && department.cities.some((item) => item.id === cityId)); }
-function decodeEvent(row) { return { ...row, categories: JSON.parse(row.categories_json || '[]'), online: Boolean(row.online) }; }
+const MAX_POSTER_BYTES = 8 * 1024 * 1024;
+function decodeEvent(row) { const { poster_blob: _posterBlob, ...safeRow } = row; return { ...safeRow, categories: JSON.parse(row.categories_json || '[]'), online: Boolean(row.online) }; }
+function detectPosterMime(buffer) {
+  if (buffer.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return 'image/jpeg';
+  if (buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (buffer.subarray(0, 5).toString('ascii') === '%PDF-') return 'application/pdf';
+  return null;
+}
+function readMultipart(req) {
+  return new Promise((resolve, reject) => {
+    let parser;
+    try { parser = Busboy({ headers: req.headers, limits: { fields: 80, files: 1, fileSize: MAX_POSTER_BYTES } }); } catch { reject(Object.assign(new Error('invalid_multipart'), { code: 'invalid_multipart' })); return; }
+    const fields = {};
+    let poster;
+    let rejectedFile = false;
+    parser.on('field', (name, value) => { fields[name] = value; });
+    parser.on('file', (name, stream, info) => {
+      if (name !== 'posterFile') { stream.resume(); return; }
+      const chunks = [];
+      stream.on('data', (chunk) => chunks.push(chunk));
+      stream.on('limit', () => { rejectedFile = true; });
+      stream.on('end', () => { poster = { filename: safeText(info.filename, 255), mimeType: info.mimeType, buffer: Buffer.concat(chunks) }; });
+    });
+    parser.on('error', (error) => reject(error));
+    parser.on('close', () => {
+      if (rejectedFile) { reject(Object.assign(new Error('file_too_large'), { code: 'file_too_large' })); return; }
+      resolve({ fields, poster });
+    });
+    req.pipe(parser);
+  });
+}
+function publicEvent(row) {
+  const posterType = row.poster_mime === 'application/pdf' ? 'pdf' : 'image';
+  const poster = row.poster_mime ? { url: `/api/events/${encodeURIComponent(row.id)}/poster`, type: posterType, uploaded: true, name: row.poster_name, alt: { kre: `Afich ${row.name_kre}`, fr: `Affiche ${row.name_fr}` } } : { kre: '/posters/p1.svg', fr: '/posters/fr/p1.svg', type: 'image', alt: { kre: `Afich ${row.name_kre}`, fr: `Affiche ${row.name_fr}` } };
+  return { id: row.id, name: { kre: row.name_kre, fr: row.name_fr }, description: { kre: row.description_kre, fr: row.description_fr }, date: row.event_date, time: row.event_time || '', endTime: row.end_time || '', allDay: Boolean(row.all_day), department: row.department || '', city: row.city || '', zone: row.zone || '', price: { kre: row.price_kre, fr: row.price_fr }, whatsapp: row.whatsapp_phone || '', instagram: row.instagram_url || '', categories: JSON.parse(row.categories_json || '[]'), online: Boolean(row.online), poster };
+}
 async function runAutomations() {
   await query("UPDATE events SET paid_status = 'expired' WHERE tier_expires_at IS NOT NULL AND tier_expires_at <= NOW() AND paid_status = 'confirmed'");
   await query("UPDATE events SET status = 'rejected' WHERE event_date < CURDATE() AND status = 'approved'");
@@ -23,6 +59,10 @@ async function track(req, res) {
 }
 
 async function trackClick(req, res) { const body = await readBody(req); const eventId = safeText(body.eventId, 80); const type = safeText(body.type, 20); if (!eventId || !clickTypes.has(type)) return fail(res, 400, 'invalid_click'); await query('INSERT INTO clics (event_id, type, created_at) VALUES (?, ?, ?)', [eventId, type, nowSQL()]); return sendJson(res, 201, { ok: true }); }
+
+async function publicEvents(req, res) { const [rows] = await query("SELECT id, name_kre, name_fr, description_kre, description_fr, event_date, event_time, end_time, all_day, department, city, zone, price_kre, price_fr, whatsapp_phone, instagram_url, categories_json, online, poster_mime, poster_name FROM events WHERE status = 'approved' AND event_date >= CURDATE() ORDER BY event_date ASC, event_time ASC, created_at ASC"); return sendJson(res, 200, { ok: true, events: rows.map(publicEvent) }); }
+async function servePoster(req, res, id) { const [[row]] = await query('SELECT poster_blob, poster_mime, poster_name, poster_size FROM events WHERE id = ? AND status = \'approved\'', [id]); if (!row?.poster_blob || !row.poster_mime) { res.writeHead(404); res.end('Poster not found'); return; } res.writeHead(200, { 'Content-Type': row.poster_mime, 'Content-Length': row.poster_size || row.poster_blob.length, 'Content-Disposition': `inline; filename="${String(row.poster_name || 'poster').replace(/[^A-Za-z0-9._-]/g, '_')}"`, 'Cache-Control': 'public, max-age=3600' }); res.end(row.poster_blob); }
+async function adminServePoster(req, res, id) { if (!await requireUser(req, res, ['admin'])) return; const [[row]] = await query('SELECT poster_blob, poster_mime, poster_name, poster_size FROM events WHERE id = ?', [id]); if (!row?.poster_blob || !row.poster_mime) { res.writeHead(404); res.end('Poster not found'); return; } res.writeHead(200, { 'Content-Type': row.poster_mime, 'Content-Length': row.poster_size || row.poster_blob.length, 'Content-Disposition': `inline; filename="${String(row.poster_name || 'poster').replace(/[^A-Za-z0-9._-]/g, '_')}"`, 'Cache-Control': 'no-store' }); res.end(row.poster_blob); }
 
 async function promoterDashboard(req, res) {
   const user = await requireUser(req, res, ['promoter', 'admin']); if (!user) return;
@@ -39,9 +79,12 @@ async function promoterDashboard(req, res) {
 
 async function createEvent(req, res) {
   const user = await requireUser(req, res, ['promoter', 'admin']); if (!user) return;
-  const body = await readBody(req); const id = `${Date.now()}-${randomUUID().slice(0, 8)}`; const categories = Array.isArray(body.categories) ? body.categories.slice(0, 3).map((item) => safeText(item, 40)) : [];
-  const nameKre = safeText(body.nameKre, 180); const nameFr = safeText(body.nameFr, 180); const allDay = Boolean(body.allDay); const online = Boolean(body.online); const department = safeText(body.department, 80); const city = safeText(body.city, 120); if (!nameKre || !nameFr || !body.date || (!body.time && !allDay)) return fail(res, 400, 'missing_event_fields'); if (!online && !validPlace(department, city)) return fail(res, 400, 'missing_place'); const whatsapp = normalizePhone(body.whatsappPhone); const instagram = normalizeInstagram(body.instagram); if (body.whatsappPhone && !whatsapp) return fail(res, 400, 'invalid_whatsapp'); if (body.instagram && !instagram) return fail(res, 400, 'invalid_instagram');
-  await query(`INSERT INTO events (id, owner_id, name_kre, name_fr, description_kre, description_fr, event_date, event_time, end_time, all_day, department, city, zone, price_kre, price_fr, whatsapp_phone, instagram_url, categories_json, online, status, requested_tier, paid_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, 'unpaid', ?)`, [id, user.id, nameKre, nameFr, safeText(body.descriptionKre, 2000), safeText(body.descriptionFr, 2000), body.date, allDay ? null : safeText(body.time, 20), allDay ? null : safeText(body.endTime, 20) || null, allDay ? 1 : 0, online ? null : department, online ? null : city, online ? null : safeText(body.zone, 120) || null, safeText(body.priceKre, 80) || 'Gratis', safeText(body.priceFr, 80) || 'Gratuit', whatsapp, instagram, JSON.stringify(categories), online ? 1 : 0, ['gold', 'red', 'blue'].includes(body.tier) ? body.tier : 'standard', nowSQL()]); return sendJson(res, 201, { ok: true, id, status: 'pending', whatsapp, instagram });
+  const { fields: body, poster } = await readMultipart(req); const id = `${Date.now()}-${randomUUID().slice(0, 8)}`; let categories = [];
+  try { categories = JSON.parse(body.categories || '[]'); } catch { categories = []; }
+  categories = Array.isArray(categories) ? categories.slice(0, 3).map((item) => safeText(item, 40)) : [];
+  const nameKre = safeText(body.nameKre, 180); const nameFr = safeText(body.nameFr, 180); const allDay = body.allDay === 'true'; const online = body.online === 'true'; const department = safeText(body.department, 80); const city = safeText(body.city, 120); if (!nameKre || !nameFr || !body.date || (!body.time && !allDay)) return fail(res, 400, 'missing_event_fields'); if (!online && !validPlace(department, city)) return fail(res, 400, 'missing_place'); const whatsapp = normalizePhone(body.whatsappPhone); const instagram = normalizeInstagram(body.instagram); if (body.whatsappPhone && !whatsapp) return fail(res, 400, 'invalid_whatsapp'); if (body.instagram && !instagram) return fail(res, 400, 'invalid_instagram');
+  let posterData = { buffer: null, mime: null, name: null, size: null }; if (poster?.buffer?.length) { const detectedMime = detectPosterMime(poster.buffer); if (!detectedMime) return fail(res, 400, 'invalid_file_format'); posterData = { buffer: poster.buffer, mime: detectedMime, name: poster.filename || 'poster', size: poster.buffer.length }; }
+  await query(`INSERT INTO events (id, owner_id, name_kre, name_fr, description_kre, description_fr, event_date, event_time, end_time, all_day, department, city, zone, price_kre, price_fr, whatsapp_phone, instagram_url, categories_json, online, poster_blob, poster_mime, poster_name, poster_size, poster_uploaded_at, status, requested_tier, paid_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, 'unpaid', ?)`, [id, user.id, nameKre, nameFr, safeText(body.descriptionKre, 2000), safeText(body.descriptionFr, 2000), body.date, allDay ? null : safeText(body.time, 20), allDay ? null : safeText(body.endTime, 20) || null, allDay ? 1 : 0, online ? null : department, online ? null : city, online ? null : safeText(body.zone, 120) || null, safeText(body.priceKre, 80) || 'Gratis', safeText(body.priceFr, 80) || 'Gratuit', whatsapp, instagram, JSON.stringify(categories), online ? 1 : 0, posterData.buffer, posterData.mime, posterData.name, posterData.size, posterData.buffer ? nowSQL() : null, ['gold', 'red', 'blue'].includes(body.tier) ? body.tier : 'standard', nowSQL()]); return sendJson(res, 201, { ok: true, id, status: 'pending', whatsapp, instagram, poster: Boolean(posterData.buffer) });
 }
 
 async function adminOverview(req, res) {
@@ -50,7 +93,7 @@ async function adminOverview(req, res) {
   const [[paid]] = await query("SELECT COUNT(*) AS count FROM events WHERE paid_status = 'confirmed' AND (tier_expires_at IS NULL OR tier_expires_at > NOW())");
   const [[visits]] = await query("SELECT COUNT(*) AS count FROM metrics WHERE action = 'view' AND created_at >= CURDATE()");
   const [[reports]] = await query("SELECT COUNT(*) AS count FROM reports WHERE status = 'open'");
-  const [events] = await query("SELECT e.id, e.name_kre, e.name_fr, e.description_kre, e.description_fr, e.event_date, e.event_time, e.department, e.city, e.zone, e.price_kre, e.price_fr, e.requested_tier, e.paid_status, e.tier_expires_at, e.status, e.created_at, u.email AS owner_email FROM events e LEFT JOIN users u ON u.id = e.owner_id WHERE e.status IN ('pending','approved') ORDER BY e.event_date ASC, e.created_at ASC LIMIT 50");
+  const [events] = await query("SELECT e.id, e.name_kre, e.name_fr, e.description_kre, e.description_fr, e.event_date, e.event_time, e.department, e.city, e.zone, e.price_kre, e.price_fr, e.requested_tier, e.paid_status, e.tier_expires_at, e.status, e.poster_mime, e.poster_name, e.created_at, u.email AS owner_email FROM events e LEFT JOIN users u ON u.id = e.owner_id WHERE e.status IN ('pending','approved') ORDER BY e.event_date ASC, e.created_at ASC LIMIT 50");
   const [reportRows] = await query("SELECT * FROM reports WHERE status = 'open' ORDER BY created_at DESC LIMIT 50");
   const [settings] = await query('SELECT setting_key, enabled FROM automation_settings ORDER BY setting_key');
   return sendJson(res, 200, { ok: true, summary: { pending: Number(pending.count), paid: Number(paid.count), visitsToday: Number(visits.count), reports: Number(reports.count) }, events, reports: reportRows, settings: Object.fromEntries(settings.map((row) => [row.setting_key, Boolean(row.enabled)])), tiers });
@@ -69,6 +112,9 @@ export async function handleApiRequest(req, res, next) {
     const url = new URL(req.url, 'http://localhost');
     if (req.method === 'POST' && url.pathname === '/api/analytics') return track(req, res);
     if (req.method === 'POST' && url.pathname === '/api/clics') return trackClick(req, res);
+    if (req.method === 'GET' && url.pathname === '/api/events/public') return publicEvents(req, res);
+    const posterMatch = url.pathname.match(/^\/api\/events\/([^/]+)\/poster$/); if (posterMatch && req.method === 'GET') return servePoster(req, res, posterMatch[1]);
+    const adminPosterMatch = url.pathname.match(/^\/api\/admin\/events\/([^/]+)\/poster$/); if (adminPosterMatch && req.method === 'GET') return adminServePoster(req, res, adminPosterMatch[1]);
     if (req.method === 'GET' && url.pathname === '/api/promoter/dashboard') return promoterDashboard(req, res);
     if (req.method === 'POST' && url.pathname === '/api/events') return createEvent(req, res);
     if (req.method === 'GET' && url.pathname === '/api/admin/overview') return adminOverview(req, res);
@@ -77,5 +123,9 @@ export async function handleApiRequest(req, res, next) {
     if (req.method === 'POST' && url.pathname === '/api/admin/automation') return adminAutomation(req, res);
     if (req.method === 'POST' && url.pathname === '/api/admin/payments/confirm') return adminPayment(req, res);
     return fail(res, 404, 'not_found');
-  } catch (error) { console.error('[api]', error); return fail(res, 500, 'server_error'); }
+  } catch (error) {
+    if (error?.code === 'file_too_large') return fail(res, 413, 'file_too_large');
+    if (error?.code === 'invalid_multipart' || error?.code === 'Unexpected end of form') return fail(res, 400, 'invalid_file_format');
+    console.error('[api]', error); return fail(res, 500, 'server_error');
+  }
 }

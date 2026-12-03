@@ -1,5 +1,5 @@
 import { translations, interpolate } from './i18n.js';
-import { categories, departments, events, getCategory, getCity, getDepartment } from './data.js';
+import { categories, departments, events as demoEvents, getCategory, getCity, getDepartment } from './data.js';
 import { rules } from './rules.js';
 import './styles.css';
 
@@ -26,6 +26,7 @@ const state = {
   authError: '',
   authSubmitting: false,
   dashboardError: '',
+  remoteEvents: [],
 };
 
 const app = document.querySelector('#app');
@@ -61,8 +62,9 @@ function categoryLabel(id) { return getLabel(getCategory(id)); }
 function isWeekend(dateString) { const day = new Date(`${dateString}T12:00:00`).getDay(); return day === 0 || day === 6; }
 function roleLabel(role) { return role === 'admin' ? t('roleAdmin') : role === 'promoter' ? t('rolePromoter') : t('accountUser'); }
 function isFreeEvent(event) { return String(event.price?.kre || '').toLocaleLowerCase() === 'gratis' || String(event.price?.fr || '').toLocaleLowerCase() === 'gratuit'; }
+function allEvents() { return [...demoEvents, ...state.remoteEvents]; }
 function placementEvents() {
-  const active = [...events].filter((item) => new Date(`${item.date}T${item.time || '00:00'}`) >= new Date('2026-11-15T12:00:00'));
+  const active = allEvents().filter((item) => new Date(`${item.date}T${item.time || '00:00'}`) >= new Date('2026-11-15T12:00:00'));
   const byDate = (a, b) => `${a.date}${a.time || ''}${a.id}`.localeCompare(`${b.date}${b.time || ''}${b.id}`);
   const paid = active.filter((event) => !isFreeEvent(event)).sort(byDate);
   const free = active.filter(isFreeEvent).sort(byDate);
@@ -153,11 +155,11 @@ function renderSearchAndFilters() {
 
 function renderPoster(event, large = false) {
   const poster = event.poster;
-  return `<button class="poster-button ${large ? 'poster-large' : ''}" data-lightbox="${event.id}" type="button" aria-label="${t('openPoster')}: ${escapeHTML(eventName(event))}">
-    <img src="${poster[state.lang]}" alt="${escapeHTML(poster.alt[state.lang])}" loading="lazy" draggable="false" />
-    <span class="poster-tag">${t('example')}</span>
-    <span class="poster-open" aria-hidden="true">+</span>
-  </button>`;
+  const isPdf = poster?.type === 'pdf';
+  if (isPdf) return `<a class="poster-button poster-file ${large ? 'poster-large' : ''}" href="${escapeHTML(poster.url)}" target="_blank" rel="noopener noreferrer" aria-label="${t('openPoster')}: ${escapeHTML(eventName(event))}"><span class="poster-file-type">PDF</span><span class="poster-file-name">${escapeHTML(poster.name || t('posterField'))}</span><span class="poster-tag">${t('posterField')}</span></a>`;
+  const src = poster?.[state.lang] || poster?.url || '/posters/p1.svg';
+  const alt = poster?.alt?.[state.lang] || eventName(event);
+  return `<button class="poster-button ${large ? 'poster-large' : ''}" data-lightbox="${event.id}" type="button" aria-label="${t('openPoster')}: ${escapeHTML(eventName(event))}"><img src="${escapeHTML(src)}" alt="${escapeHTML(alt)}" loading="lazy" draggable="false" /><span class="poster-tag">${poster?.uploaded ? t('posterField') : t('example')}</span><span class="poster-open" aria-hidden="true">+</span></button>`;
 }
 
 function renderCategoryChips(event) {
@@ -184,7 +186,7 @@ function renderEventCard(event) {
 }
 
 function renderFeatured() {
-  const featured = events.find((event) => event.featured) ?? events[0];
+  const featured = allEvents().find((event) => event.featured) ?? allEvents()[0];
   return `<section class="featured-section" aria-labelledby="featured-title">
     <div class="section-index"><span class="gold-star">✦</span><span>02</span></div>
     <div class="featured-copy"><p class="eyebrow">${t('featuredKicker')}</p><h2 id="featured-title">${escapeHTML(eventName(featured))}</h2><p>${t('featuredBody')}</p><button class="button button-red" data-event="${featured.id}" type="button">${t('featuredCta')}</button></div>
@@ -297,11 +299,11 @@ async function loadDashboard(kind) {
       const labels = state.lang === 'fr' ? { status: 'Statut', payment: 'Paiement', date: 'Date', note: 'Note', active: 'Actif' } : { status: 'Estati', payment: 'Peman', date: 'Dat', note: 'Nòt', active: 'Aktif' };
       const notice = state.dashboardError ? `<div class="dashboard-note">${escapeHTML(state.dashboardError)}</div>` : '';
       state.dashboardError = '';
-      const eventRows = payload.events.map((event) => { const description = state.lang === 'fr' ? event.description_fr : event.description_kre; const price = state.lang === 'fr' ? event.price_fr : event.price_kre; const place = [event.city, event.department, event.zone].filter(Boolean).join(' · '); const paymentAction = event.requested_tier === 'standard' ? '' : event.paid_status === 'confirmed' ? `<span class="admin-confirmed">✓ ${t('adminPaymentConfirmed')}</span>` : `<button class="button button-red" data-admin-payment="${event.id}" data-admin-tier="${event.requested_tier}">${t('adminConfirmPayment')}</button>`; return `<div class="admin-row"><div class="admin-row-main"><strong>${escapeHTML(state.lang === 'fr' ? event.name_fr : event.name_kre)}</strong><small>${labels.date} : ${event.event_date} · ${labels.status} : ${event.status} · ${labels.payment} : ${event.paid_status}</small><details class="admin-detail"><summary>${t('adminView')}</summary><p>${escapeHTML(description || '')}</p><p>${labels.date} : ${escapeHTML(event.event_date)} · ${escapeHTML(event.event_time || '')}<br>${escapeHTML(place)}<br>${escapeHTML(price || '')}<br>${escapeHTML(event.owner_email || '')}</p></details></div><div class="row-actions"><button class="button button-outline" data-admin-status="approved" data-admin-event="${event.id}" ${event.status === 'approved' ? 'disabled' : ''}>${t('adminApprove')}</button><button class="button button-outline" data-admin-status="rejected" data-admin-event="${event.id}" ${event.status === 'rejected' ? 'disabled' : ''}>${t('adminReject')}</button>${paymentAction}</div></div>`; }).join('');
+      const eventRows = payload.events.map((event) => { const description = state.lang === 'fr' ? event.description_fr : event.description_kre; const price = state.lang === 'fr' ? event.price_fr : event.price_kre; const place = [event.city, event.department, event.zone].filter(Boolean).join(' · '); const posterLink = event.poster_mime ? `<a class="text-link" href="/api/admin/events/${event.id}/poster" target="_blank" rel="noopener noreferrer">${t('posterField')}</a>` : ''; const paymentAction = event.requested_tier === 'standard' ? '' : event.paid_status === 'confirmed' ? `<span class="admin-confirmed">✓ ${t('adminPaymentConfirmed')}</span>` : `<button class="button button-red" data-admin-payment="${event.id}" data-admin-tier="${event.requested_tier}">${t('adminConfirmPayment')}</button>`; return `<div class="admin-row"><div class="admin-row-main"><strong>${escapeHTML(state.lang === 'fr' ? event.name_fr : event.name_kre)}</strong><small>${labels.date} : ${event.event_date} · ${labels.status} : ${event.status} · ${labels.payment} : ${event.paid_status}</small><details class="admin-detail"><summary>${t('adminView')}</summary><p>${escapeHTML(description || '')}</p><p>${labels.date} : ${escapeHTML(event.event_date)} · ${escapeHTML(event.event_time || '')}<br>${escapeHTML(place)}<br>${escapeHTML(price || '')}<br>${escapeHTML(event.owner_email || '')}</p>${posterLink}</details></div><div class="row-actions"><button class="button button-outline" data-admin-status="approved" data-admin-event="${event.id}" ${event.status === 'approved' ? 'disabled' : ''}>${t('adminApprove')}</button><button class="button button-outline" data-admin-status="rejected" data-admin-event="${event.id}" ${event.status === 'rejected' ? 'disabled' : ''}>${t('adminReject')}</button>${paymentAction}</div></div>`; }).join('');
       const reportRows = (payload.reports || []).map((report) => `<div class="admin-row"><div class="admin-row-main"><strong>${escapeHTML(report.event_id)}</strong><small>${escapeHTML(report.note)} · ${report.created_at}</small><details class="admin-detail"><summary>${t('adminView')}</summary><p>${labels.note} : ${escapeHTML(report.note)}</p></details></div><div class="row-actions"><button class="button button-red" data-admin-report="${report.id}" data-admin-report-status="removed">${t('adminReportRemove')}</button></div></div>`).join('');
       node.innerHTML = `${notice}<div class="metric-grid">${[[t('adminPending'), summary.pending], [t('adminPaid'), summary.paid], [t('adminVisitsToday'), summary.visitsToday], [t('adminReports'), summary.reports]].map(([label, value]) => `<div class="metric-card"><span>${label}</span><strong>${value}</strong></div>`).join('')}</div><section class="dashboard-panel"><div class="panel-heading"><h2>${t('adminEventsToReview')}</h2><span>${t('adminFirstPaid')}</span></div><div class="admin-list">${eventRows || `<p class="dashboard-empty">${t('adminNoPending')}</p>`}</div></section><section class="dashboard-panel"><div class="panel-heading"><h2>${t('adminReportsTitle')}</h2><span>${summary.reports}</span></div><div class="admin-list">${reportRows || `<p class="dashboard-empty">${t('adminNoReports')}</p>`}</div></section><section class="dashboard-panel"><div class="panel-heading"><h2>${t('adminAutomationTitle')}</h2><span>${t('adminManualNote')}</span></div><div class="automation-grid">${Object.entries(payload.settings).map(([key, enabled]) => `<label><span>${key.replaceAll('_', ' ')}</span><input type="checkbox" data-automation="${key}" ${enabled ? 'checked' : ''}></label>`).join('')}</div></section>`;
     } else {
-      node.innerHTML = `<div class="dashboard-note">✓ ${state.lang === 'kre' ? 'Ou pa wè done pèsonèl vizitè yo.' : 'Aucune donnée personnelle de visiteur n’est enregistrée.'}</div><section class="dashboard-panel"><div class="panel-heading"><h2>${state.lang === 'fr' ? 'Proposer un événement' : 'Pwopoze yon evènman'}</h2><span>${state.lang === 'fr' ? 'Validation manuelle au début' : 'Administratè a valide manyèlman'}</span></div><form id="event-submit-form" class="event-submit-form" data-form-language="${state.lang}"><p class="form-language-note"><span>${t('selectedLanguage')}</span> : <strong>${t('languageName')}</strong></p><input type="hidden" name="sourceLang" value="${state.lang}" /><input type="hidden" name="nameKre" /><input type="hidden" name="nameFr" /><input type="hidden" name="descriptionKre" /><input type="hidden" name="descriptionFr" /><div class="form-row"><label>${t('nameLabel')}<input name="sourceName" required maxlength="180" placeholder="${t('namePlaceholder')}" /></label><label>${t('descriptionLabel')}<textarea name="sourceDescription" maxlength="2000" placeholder="${t('descriptionPlaceholder')}"></textarea></label></div><div class="form-row"><label>${t('dateEventLabel')}<input name="date" type="date" required aria-label="${t('dateEventLabel')}" /></label><label>${t('startTimeLabel')}<input name="time" type="time" aria-label="${t('startTimeLabel')}" /></label><label>${t('endTimeLabel')}<input name="endTime" type="time" aria-label="${t('endTimeLabel')}" /></label></div><label class="checkbox-field"><input name="online" type="checkbox" value="true" data-online-toggle /> ${t('onlineToggle')} — ${t('online')}</label><div class="location-fields" data-location-fields><div class="form-row"><label>${t('department')}<select name="department" data-publish-department required><option value="">${t('chooseDepartment')}</option>${departments.map((department) => `<option value="${department.id}">${escapeHTML(getLabel(department))}</option>`).join('')}</select></label><label>${t('city')}<select name="city" data-publish-city required disabled><option value="">${t('chooseCity')}</option></select></label></div><label>${t('zone')}<input name="zone" maxlength="120" placeholder="${t('addressPlaceholder')}" /></label></div><div class="form-row"><label>${t('whatsappField')}<input name="whatsappPhone" inputmode="tel" maxlength="32" placeholder="${t('whatsappField')}" /></label><label>${t('instagramField')}<input name="instagram" maxlength="255" placeholder="${t('instagramField')}" /></label></div><div class="form-row"><label>${t('priceLabel')}<input name="price" maxlength="80" placeholder="${t('free')}" /></label><label>${t('category')}<select name="categories" multiple aria-label="${t('categoryChoose')}">${categories.map((category) => `<option value="${category.id}">${escapeHTML(getLabel(category))}</option>`).join('')}</select><small>${t('categoryChoose')}</small></label></div><label>${t('tierChoose')}<select name="tier" required><option value="" disabled selected>${t('tierChoose')}</option><option value="standard">${t('standardTier')}</option><option value="gold">${t('goldTier')}</option><option value="red">${t('midTier')}</option><option value="blue">${t('lowTier')}</option></select></label><p class="form-rules-note">${t('rulesNotice')} <a class="form-rules-link" href="/regles">${t('footerRules')}</a>.</p><button class="button button-red" type="submit">${t('submitForReview')}</button><p class="form-status" id="event-submit-status"></p></form></section><section class="dashboard-panel"><div class="panel-heading"><h2>${t('dashboardEvents')}</h2></div>${payload.events.map((event) => `<article class="promoter-event"><div><strong>${escapeHTML(state.lang === 'fr' ? event.name_fr : event.name_kre)}</strong><small>${event.status} · ${event.requested_tier} · ${event.paid_status}</small></div><div class="stats-row"><span>${t('statsViews')} <b>${event.stats.views}</b></span><span>${t('statsWhatsApp')} <b>${event.stats.whatsapp}</b></span><span>${t('statsInstagram')} <b>${event.stats.instagram}</b></span><span>${t('statsShare')} <b>${event.stats.share}</b></span><span>${t('statsSchedule')} <b>${event.stats.schedule}</b></span></div></article>`).join('') || `<div class="dashboard-empty"><h2>${state.lang === 'kre' ? 'Pa gen evènman ankò.' : 'Aucun événement pour le moment.'}</h2></div>`}</section><section class="dashboard-panel"><div class="panel-heading"><h2>${t('placementTitle')}</h2></div><p>${t('placementSummary')}</p></section>`;
+      node.innerHTML = `<div class="dashboard-note">✓ ${state.lang === 'kre' ? 'Ou pa wè done pèsonèl vizitè yo.' : 'Aucune donnée personnelle de visiteur n’est enregistrée.'}</div><section class="dashboard-panel"><div class="panel-heading"><h2>${state.lang === 'fr' ? 'Proposer un événement' : 'Pwopoze yon evènman'}</h2><span>${state.lang === 'fr' ? 'Validation manuelle au début' : 'Administratè a valide manyèlman'}</span></div><form id="event-submit-form" class="event-submit-form" data-form-language="${state.lang}"><p class="form-language-note"><span>${t('selectedLanguage')}</span> : <strong>${t('languageName')}</strong></p><input type="hidden" name="sourceLang" value="${state.lang}" /><input type="hidden" name="nameKre" /><input type="hidden" name="nameFr" /><input type="hidden" name="descriptionKre" /><input type="hidden" name="descriptionFr" /><div class="form-row"><label>${t('nameLabel')}<input name="sourceName" required maxlength="180" placeholder="${t('namePlaceholder')}" /></label><label>${t('descriptionLabel')}<textarea name="sourceDescription" maxlength="2000" placeholder="${t('descriptionPlaceholder')}"></textarea></label></div><div class="form-row"><label>${t('dateEventLabel')}<input name="date" type="date" required aria-label="${t('dateEventLabel')}" /></label><label>${t('startTimeLabel')}<input name="time" type="time" aria-label="${t('startTimeLabel')}" /></label><label>${t('endTimeLabel')}<input name="endTime" type="time" aria-label="${t('endTimeLabel')}" /></label></div><label class="checkbox-field"><input name="online" type="checkbox" value="true" data-online-toggle /> ${t('onlineToggle')} — ${t('online')}</label><div class="location-fields" data-location-fields><div class="form-row"><label>${t('department')}<select name="department" data-publish-department required><option value="">${t('chooseDepartment')}</option>${departments.map((department) => `<option value="${department.id}">${escapeHTML(getLabel(department))}</option>`).join('')}</select></label><label>${t('city')}<select name="city" data-publish-city required disabled><option value="">${t('chooseCity')}</option></select></label></div><label>${t('zone')}<input name="zone" maxlength="120" placeholder="${t('addressPlaceholder')}" /></label></div><div class="form-row"><label>${t('whatsappField')}<input name="whatsappPhone" inputmode="tel" maxlength="32" placeholder="${t('whatsappField')}" /></label><label>${t('instagramField')}<input name="instagram" maxlength="255" placeholder="${t('instagramField')}" /></label></div><div class="form-row"><label>${t('priceLabel')}<input name="price" maxlength="80" placeholder="${t('free')}" /></label><label>${t('category')}<select name="categories" multiple aria-label="${t('categoryChoose')}">${categories.map((category) => `<option value="${category.id}">${escapeHTML(getLabel(category))}</option>`).join('')}</select><small>${t('categoryChoose')}</small></label></div><label>${t('tierChoose')}<select name="tier" required><option value="" disabled selected>${t('tierChoose')}</option><option value="standard">${t('standardTier')}</option><option value="gold">${t('goldTier')}</option><option value="red">${t('midTier')}</option><option value="blue">${t('lowTier')}</option></select></label><label class="file-field">${t('posterField')}<input name="posterFile" type="file" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf" /><small>${t('accepted_formats')}</small></label><p class="form-rules-note">${t('rulesNotice')} <a class="form-rules-link" href="/regles">${t('footerRules')}</a>.</p><button class="button button-red" type="submit">${t('submitForReview')}</button><p class="form-status" id="event-submit-status"></p></form></section><section class="dashboard-panel"><div class="panel-heading"><h2>${t('dashboardEvents')}</h2></div>${payload.events.map((event) => `<article class="promoter-event"><div><strong>${escapeHTML(state.lang === 'fr' ? event.name_fr : event.name_kre)}</strong><small>${event.status} · ${event.requested_tier} · ${event.paid_status}</small></div><div class="stats-row"><span>${t('statsViews')} <b>${event.stats.views}</b></span><span>${t('statsWhatsApp')} <b>${event.stats.whatsapp}</b></span><span>${t('statsInstagram')} <b>${event.stats.instagram}</b></span><span>${t('statsShare')} <b>${event.stats.share}</b></span><span>${t('statsSchedule')} <b>${event.stats.schedule}</b></span></div></article>`).join('') || `<div class="dashboard-empty"><h2>${state.lang === 'kre' ? 'Pa gen evènman ankò.' : 'Aucun événement pour le moment.'}</h2></div>`}</section><section class="dashboard-panel"><div class="panel-heading"><h2>${t('placementTitle')}</h2></div><p>${t('placementSummary')}</p></section>`;
     }
     bindEvents();
   } catch { node.innerHTML = `<div class="dashboard-empty"><h2>${t('authServerError')}</h2></div>`; }
@@ -368,11 +370,11 @@ function render() {
 
 function getEventFromPath() {
   const match = window.location.pathname.match(/^\/evenement\/([^/]+)/);
-  return match ? events.find((event) => event.id === match[1]) ?? null : null;
+  return match ? allEvents().find((event) => event.id === match[1]) ?? null : null;
 }
 
 function openEvent(id) {
-  const event = events.find((item) => item.id === id);
+  const event = allEvents().find((item) => item.id === id);
   if (!event) return;
   state.selectedEvent = event;
   trackMetric(id, 'view');
@@ -398,6 +400,16 @@ async function loadSession() {
     state.authUser = null;
   }
   render();
+}
+
+async function loadPublicEvents() {
+  try {
+    const response = await fetch('/api/events/public', { credentials: 'same-origin' });
+    const payload = await response.json();
+    if (response.ok && Array.isArray(payload.events)) { state.remoteEvents = payload.events; render(); }
+  } catch {
+    state.remoteEvents = [];
+  }
 }
 
 async function submitAuth(form) {
@@ -464,7 +476,7 @@ function bindEvents() {
   document.querySelector('#city-filter')?.addEventListener('change', (event) => { state.city = event.target.value; state.page = 1; render(); });
   document.querySelector('#date-filter')?.addEventListener('change', (event) => { state.date = event.target.value; state.page = 1; render(); });
   document.querySelectorAll('[data-event]').forEach((button) => button.addEventListener('click', () => openEvent(button.dataset.event)));
-  document.querySelectorAll('[data-lightbox]').forEach((button) => button.addEventListener('click', (event) => { event.stopPropagation(); state.lightboxEvent = events.find((item) => item.id === button.dataset.lightbox); render(); }));
+  document.querySelectorAll('[data-lightbox]').forEach((button) => button.addEventListener('click', (event) => { event.stopPropagation(); state.lightboxEvent = allEvents().find((item) => item.id === button.dataset.lightbox); render(); }));
   document.querySelector('#lightbox-close')?.addEventListener('click', () => { state.lightboxEvent = null; render(); });
   document.querySelector('.lightbox')?.addEventListener('click', (event) => { if (event.target.classList.contains('lightbox')) { state.lightboxEvent = null; render(); } });
   document.querySelectorAll('[data-back]').forEach((button) => button.addEventListener('click', () => { state.selectedEvent = null; history.pushState({}, '', '/'); render(); }));
@@ -485,7 +497,29 @@ function bindEvents() {
   publishForm?.querySelector('[data-publish-department]')?.addEventListener('change', () => updatePublishCities(publishForm));
   publishForm?.querySelector('[data-online-toggle]')?.addEventListener('change', () => syncPublishLocation(publishForm));
   if (publishForm) syncPublishLocation(publishForm);
-  publishForm?.addEventListener('submit', async (event) => { event.preventDefault(); const form = event.currentTarget; const formData = new FormData(form); const data = Object.fromEntries(formData); const sourceText = String(data.sourceName || '').trim(); const sourceDescription = String(data.sourceDescription || '').trim(); const sourceLang = data.sourceLang === 'fr' ? 'fr' : 'kre'; data.nameKre = sourceLang === 'kre' ? sourceText : sourceText; data.nameFr = sourceLang === 'fr' ? sourceText : sourceText; data.descriptionKre = sourceLang === 'kre' ? sourceDescription : sourceDescription; data.descriptionFr = sourceLang === 'fr' ? sourceDescription : sourceDescription; data.priceKre = data.price || ''; data.priceFr = data.price || ''; data.online = form.querySelector('[data-online-toggle]')?.checked || false; data.categories = [...form.querySelector('[name="categories"]')?.selectedOptions || []].map((option) => option.value); if (data.online) { data.department = ''; data.city = ''; data.zone = ''; } const response = await fetch('/api/events', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }); const payload = await response.json().catch(() => ({})); const status = document.querySelector('#event-submit-status'); const errors = { invalid_whatsapp: 'invalidWhatsApp', invalid_instagram: 'invalidInstagram', missing_event_fields: 'requiredPlace', missing_place: 'invalidPlace' }; if (status) status.textContent = response.ok ? t('eventSent') : t(errors[payload.code] || 'authServerError'); if (response.ok) { form.reset(); updatePublishCities(form); syncPublishLocation(form); } });
+  publishForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const formData = new FormData(form);
+    const sourceText = String(formData.get('sourceName') || '').trim();
+    const sourceDescription = String(formData.get('sourceDescription') || '').trim();
+    const sourceLang = formData.get('sourceLang') === 'fr' ? 'fr' : 'kre';
+    formData.set('nameKre', sourceText);
+    formData.set('nameFr', sourceText);
+    formData.set('descriptionKre', sourceDescription);
+    formData.set('descriptionFr', sourceDescription);
+    formData.set('priceKre', String(formData.get('price') || ''));
+    formData.set('priceFr', String(formData.get('price') || ''));
+    formData.set('online', form.querySelector('[data-online-toggle]')?.checked ? 'true' : 'false');
+    formData.set('categories', JSON.stringify([...form.querySelector('[name="categories"]')?.selectedOptions || []].map((option) => option.value)));
+    if (form.querySelector('[data-online-toggle]')?.checked) { formData.set('department', ''); formData.set('city', ''); formData.set('zone', ''); }
+    const response = await fetch('/api/events', { method: 'POST', credentials: 'same-origin', body: formData });
+    const payload = await response.json().catch(() => ({}));
+    const status = document.querySelector('#event-submit-status');
+    const errors = { invalid_whatsapp: 'invalidWhatsApp', invalid_instagram: 'invalidInstagram', missing_event_fields: 'requiredPlace', missing_place: 'invalidPlace', invalid_file_format: 'invalid_file_format', file_too_large: 'file_too_large' };
+    if (status) status.textContent = response.ok ? t('eventSent') : t(errors[payload.code] || 'authServerError');
+    if (response.ok) { form.reset(); updatePublishCities(form); syncPublishLocation(form); }
+  });
   document.querySelector('#auth-header-trigger')?.addEventListener('click', () => { state.authError = ''; state.authModal = state.authUser ? 'account' : 'login'; render(); });
   document.querySelectorAll('[data-auth-open]').forEach((button) => button.addEventListener('click', () => { state.authMode = button.dataset.authOpen; state.accountType = button.dataset.accountType === 'user' ? 'user' : 'promoter'; state.authError = ''; state.authModal = 'form'; state.menuOpen = false; render(); }));
   document.querySelectorAll('[data-auth-switch]').forEach((button) => button.addEventListener('click', () => { state.authMode = button.dataset.authSwitch; state.authError = ''; render(); }));
@@ -503,3 +537,4 @@ window.addEventListener('keydown', (event) => { if (event.key === 'Escape' && st
 
 render();
 loadSession();
+loadPublicEvents();
