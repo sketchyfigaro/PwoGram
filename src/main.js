@@ -109,8 +109,7 @@ function filteredEvents() {
 function renderHeader() {
   return `<header class="site-header">
     <div class="header-inner">
-      <a class="logo" href="/" aria-label="PwoGram"><span>Pwo</span><strong>Gram</strong></a>
-      <span class="brand-tag">${t('brandTag')}</span>
+      <div class="logo-lockup"><a class="logo" href="/" aria-label="PwoGram"><span>Pwo</span><strong>Gram</strong></a><span class="logo-signature">${t('brandSignature')}</span></div>
       <div class="header-actions">
         <button class="top-control lang-toggle" id="language-toggle" type="button" aria-label="${t('languageLabel')}">${state.lang === 'kre' ? 'KRE' : 'FR'}</button>
         <button class="top-control theme-toggle" id="theme-toggle" type="button" aria-label="${state.theme === 'dark' ? t('themeLight') : t('themeDark')}">${state.theme === 'dark' ? '☼' : '◐'} <span class="theme-label">${state.theme === 'dark' ? t('themeLight') : t('themeDark')}</span></button>
@@ -211,7 +210,7 @@ function renderHome() {
   return `<main>
     <section class="hero-section">
       <div class="hero-topline"><span>${t('heroKicker')}</span><span class="hero-line"></span><span>${t('heroPlaces')}</span></div>
-      <div class="hero-grid"><div><h1>${t('heroTitle')}</h1></div><div class="hero-side"><p>${t('heroBody')}</p><a class="scroll-cue" href="#events"><span>↓</span> ${t('allEvents')}</a></div></div>
+      <div class="hero-grid"><div><h1>${t('heroTitle')}</h1><p class="hero-description">${t('heroBody')}</p></div><div class="hero-side"><a class="scroll-cue" href="#events"><span>↓</span> ${t('allEvents')}</a></div></div>
     </section>
     ${renderSearchAndFilters()}
     ${renderFeatured()}
