@@ -84,6 +84,14 @@ npm run admin:grant
 
 Le compte doit d'abord exister via l'inscription, sauf si l'installation prévoit une initialisation équivalente en base de données.
 
+## Essai promoteur
+
+Chaque nouveau compte créé avec le rôle `promoter` reçoit automatiquement un essai unique de 30 jours calendaires à la date de son inscription. Les dates de début, de fin et le statut sont conservés dans la table `promoter_trials`.
+
+Pendant l'essai, toutes les fonctionnalités restent accessibles, y compris les formules payantes `gold`, `red` et `blue`, les placements sponsorisés et les paiements MonCash/NatCash. L'expiration met seulement le statut de l'essai à `expired` : le compte, les événements, l'historique et les statistiques ne sont pas supprimés et aucune fonctionnalité n'est bloquée par cette expiration.
+
+Le tableau promoteur affiche le temps restant et les alertes internes J-7, J-3 et J-1. Le tableau administrateur permet de consulter les essais actifs et expirés. Les e-mails automatiques ne sont pas activés tant qu'un fournisseur SMTP/API n'est pas configuré et testé.
+
 ## Variables d'environnement
 
 | Variable | Obligatoire | Rôle |
@@ -93,7 +101,11 @@ Le compte doit d'abord exister via l'inscription, sauf si l'installation prévoi
 | `PORT` | Non | Port HTTP, `3000` par défaut. |
 | `NODE_ENV` | Recommandé en production | Active le comportement de cookie de session adapté à la production. |
 | `PUBLIC_ORIGIN` | Recommandé en production | Indique l'origine HTTPS publique de l'application. |
-| `ADMIN_EMAIL` | Non | Adresse qui reçoit le rôle administrateur lors de l'inscription. |
+| `PRIMARY_SITE_EMAIL` | Non | Adresse principale de PwoGram : `pwogramhaiti@gmail.com`. |
+| `RECOVERY_EMAIL` | Non | Adresse secondaire/récupération : `realsketchy7@gmail.com`. |
+| `ADMIN_EMAIL` | Non | Adresse qui reçoit le rôle administrateur lors de l'inscription ; par défaut l'adresse de récupération. |
+
+Un modèle sans secret est fourni dans `.env.example`. Les variables SMTP/API sont volontairement vides : l'envoi d'e-mails nécessite un fournisseur externe, une authentification et une configuration DNS SPF/DKIM/DMARC.
 
 ## Dépendances à l'infrastructure Manus
 

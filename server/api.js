@@ -51,6 +51,17 @@ function publicEvent(row) {
 async function runAutomations() {
   await query("UPDATE events SET paid_status = 'expired' WHERE tier_expires_at IS NOT NULL AND tier_expires_at <= NOW() AND paid_status = 'confirmed'");
   await query("UPDATE events SET status = 'rejected' WHERE event_date < CURDATE() AND status = 'approved'");
+  await query("UPDATE promoter_trials SET status = 'expired' WHERE status = 'active' AND ends_at <= NOW()");
+}
+
+function trialNotice(trial) {
+  if (!trial) return null;
+  if (trial.status === 'expired') return 'expired';
+  const days = Number(trial.days_remaining);
+  if (days <= 1) return '1';
+  if (days <= 3) return '3';
+  if (days <= 7) return '7';
+  return null;
 }
 
 async function track(req, res) {
@@ -68,6 +79,8 @@ async function adminServePaymentProof(req, res, id) { if (!await requireUser(req
 async function promoterDashboard(req, res) {
   const user = await requireUser(req, res, ['promoter', 'admin']); if (!user) return;
   const [eventRows] = await query('SELECT * FROM events WHERE owner_id = ? ORDER BY event_date ASC, event_time ASC', [user.id]);
+  const [[trialRow]] = await query('SELECT promoter_id, starts_at, ends_at, status, GREATEST(0, DATEDIFF(ends_at, NOW())) AS days_remaining FROM promoter_trials WHERE promoter_id = ?', [user.id]);
+  const trial = trialRow ? { ...trialRow, days_remaining: Number(trialRow.days_remaining), notice: trialNotice(trialRow), all_features_accessible: true } : null;
   const events = [];
   for (const row of eventRows) {
     const [metrics] = await query('SELECT action, COUNT(*) AS count FROM metrics WHERE event_id = ? GROUP BY action', [row.id]);
@@ -75,7 +88,7 @@ async function promoterDashboard(req, res) {
     const [daily] = await query("SELECT DATE(created_at) AS day, COUNT(*) AS count FROM metrics WHERE event_id = ? AND action = 'view' GROUP BY DATE(created_at) ORDER BY day DESC LIMIT 14", [row.id]);
     events.push({ ...decodeEvent(row), stats: { views: counts.view || 0, whatsapp: counts.whatsapp || 0, instagram: counts.instagram || 0, share: counts.share || 0, schedule: counts.schedule || 0, daily: daily.reverse() } });
   }
-  return sendJson(res, 200, { ok: true, user, events, rules: { tiers, noPersonalData: true } });
+  return sendJson(res, 200, { ok: true, user, events, trial, rules: { tiers, noPersonalData: true, paidOptionsAccessibleDuringTrial: true } });
 }
 
 async function createEvent(req, res) {
@@ -107,7 +120,9 @@ async function adminOverview(req, res) {
   const [events] = await query("SELECT e.id, e.name_kre, e.name_fr, e.description_kre, e.description_fr, e.event_date, e.event_time, e.department, e.city, e.zone, e.price_kre, e.price_fr, e.requested_tier, e.paid_status, e.tier_expires_at, e.status, e.poster_mime, e.poster_name, e.created_at, u.email AS owner_email, pp.id AS payment_proof_id, pp.status AS payment_proof_status, pp.amount_declared, pp.payment_method, pp.transaction_reference FROM events e LEFT JOIN users u ON u.id = e.owner_id LEFT JOIN payment_proofs pp ON pp.event_id = e.id AND pp.submitted_at = (SELECT MAX(pp2.submitted_at) FROM payment_proofs pp2 WHERE pp2.event_id = e.id) WHERE e.status IN ('pending','approved') ORDER BY e.event_date ASC, e.created_at ASC LIMIT 50");
   const [reportRows] = await query("SELECT * FROM reports WHERE status = 'open' ORDER BY created_at DESC LIMIT 50");
   const [settings] = await query('SELECT setting_key, enabled FROM automation_settings ORDER BY setting_key');
-  return sendJson(res, 200, { ok: true, summary: { pending: Number(pending.count), paid: Number(paid.count), visitsToday: Number(visits.count), reports: Number(reports.count) }, events, reports: reportRows, settings: Object.fromEntries(settings.map((row) => [row.setting_key, Boolean(row.enabled)])), tiers });
+  const [trialRows] = await query("SELECT pt.promoter_id, u.email, pt.starts_at, pt.ends_at, pt.status, GREATEST(0, DATEDIFF(pt.ends_at, NOW())) AS days_remaining FROM promoter_trials pt JOIN users u ON u.id = pt.promoter_id ORDER BY pt.status ASC, pt.ends_at ASC");
+  const trials = trialRows.map((trial) => ({ ...trial, days_remaining: Number(trial.days_remaining), notice: trialNotice(trial), all_features_accessible: true }));
+  return sendJson(res, 200, { ok: true, summary: { pending: Number(pending.count), paid: Number(paid.count), visitsToday: Number(visits.count), reports: Number(reports.count) }, events, reports: reportRows, trials, settings: Object.fromEntries(settings.map((row) => [row.setting_key, Boolean(row.enabled)])), tiers });
 }
 
 async function adminEventAction(req, res, id) { if (!requireSameOrigin(req, res)) return; if (!await requireUser(req, res, ['admin'])) return; const body = await readBody(req); const status = ['approved', 'rejected'].includes(body.status) ? body.status : null; if (!status) return fail(res, 400, 'invalid_status'); const [[event]] = await query('SELECT id FROM events WHERE id = ?', [id]); if (!event) return fail(res, 404, 'event_not_found'); await query('UPDATE events SET status = ? WHERE id = ?', [status, id]); return sendJson(res, 200, { ok: true, status }); }

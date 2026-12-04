@@ -222,6 +222,10 @@ h3 { margin-bottom: 12px; font-size: 22px; line-height: 1.04; letter-spacing: -.
 .metric-card strong { display: block; margin-top: 8px; color: var(--gold); font-size: 32px; }
 .dashboard-panel { margin-bottom: 20px; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
 .dashboard-panel h2 { margin-bottom: 8px; font-size: clamp(24px, 4vw, 38px); }
+.trial-panel { border-color: color-mix(in srgb, var(--gold) 48%, var(--line)); }
+.trial-summary { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: baseline; margin: 12px 0; }
+.trial-summary strong { color: var(--gold); font-size: clamp(24px, 5vw, 38px); }
+.trial-summary span { color: var(--muted); font-size: 13px; }
 .panel-heading { display: flex; align-items: start; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .panel-heading > span { color: var(--muted); font-size: 11px; text-align: right; }
 .admin-list { display: grid; gap: 1px; background: var(--line); }

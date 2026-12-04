@@ -1,7 +1,10 @@
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import { query, ready } from './db.js';
 
-const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'realsketchy7@gmail.com').trim().toLowerCase();
+const PRIMARY_SITE_EMAIL = (process.env.PRIMARY_SITE_EMAIL || 'pwogramhaiti@gmail.com').trim().toLowerCase();
+const RECOVERY_EMAIL = (process.env.RECOVERY_EMAIL || 'realsketchy7@gmail.com').trim().toLowerCase();
+const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || RECOVERY_EMAIL).trim().toLowerCase();
+const PROMOTER_TRIAL_DAYS = 30;
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30;
 const MAX_BODY_BYTES = 32 * 1024;
 const crossSite = Boolean(process.env.MANUS_PROJECT_ID || process.env.PUBLIC_ORIGIN || process.env.NODE_ENV === 'production');
@@ -36,7 +39,11 @@ export async function handleAuthRequest(req, res, next) {
       const [existing] = await query('SELECT id FROM users WHERE email = ?', [email]); if (existing.length) return fail(res, 409, 'email_in_use');
       const id = randomUUID(); const now = nowISO();
       await query('INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)', [id, email, hashPassword(password), now]);
-      await query('INSERT INTO roles (user_id, role, created_at) VALUES (?, ?, ?)', [id, email === ADMIN_EMAIL ? 'admin' : accountType, now]);
+      const role = email === ADMIN_EMAIL ? 'admin' : accountType;
+      await query('INSERT INTO roles (user_id, role, created_at) VALUES (?, ?, ?)', [id, role, now]);
+      if (role === 'promoter') {
+        await query("INSERT INTO promoter_trials (promoter_id, starts_at, ends_at, status, created_at) VALUES (?, ?, DATE_ADD(?, INTERVAL ? DAY), 'active', ?)", [id, now, now, PROMOTER_TRIAL_DAYS, now]);
+      }
       await createSession(id, res); return sendJson(res, 201, { ok: true, user: await publicUser(id) });
     }
     if (req.method === 'POST' && url.pathname === '/api/auth/login') {
@@ -54,4 +61,4 @@ export async function handleAuthRequest(req, res, next) {
 }
 
 export async function grantAdminRole(email = ADMIN_EMAIL) { const normalized = String(email).trim().toLowerCase(); const [users] = await query('SELECT id FROM users WHERE email = ?', [normalized]); if (!users[0]) return { ok: false, code: 'user_not_found', email: normalized }; await query('INSERT INTO roles (user_id, role, created_at) VALUES (?, \'admin\', ?) ON DUPLICATE KEY UPDATE role = \'admin\'', [users[0].id, nowISO()]); return { ok: true, email: normalized, role: 'admin' }; }
-export { ADMIN_EMAIL };
+export { ADMIN_EMAIL, PRIMARY_SITE_EMAIL, RECOVERY_EMAIL, PROMOTER_TRIAL_DAYS };
