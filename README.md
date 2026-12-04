@@ -1,0 +1,117 @@
+# PwoGram
+
+PwoGram est une plateforme web bilingue Kreyòl ayisyen / Français pour découvrir, promouvoir et partager les événements organisés en Haïti.
+
+## Fonctionnalités principales
+
+- Interface bilingue KRE / FR, avec une seule langue affichée à la fois.
+- Catalogue public d'événements et fiches détaillées.
+- Comptes utilisateurs et comptes promoteurs.
+- Soumission d'événements avec affiche officielle (JPG, JPEG, PNG ou PDF, 8 Mo maximum).
+- Formules standard, gold, red et blue avec preuve de paiement pour les formules payantes.
+- Validation des événements et confirmation manuelle des paiements par un administrateur.
+- Tableau administrateur et statistiques sans données personnelles des visiteurs.
+- Actions WhatsApp, Instagram, partage mobile et ajout au calendrier.
+
+## Prérequis
+
+- Node.js 22 ou version compatible avec les dépendances du projet.
+- Une base MySQL/MariaDB accessible par l'application.
+- Un nom de domaine avec HTTPS en production, recommandé pour les cookies de session sécurisés.
+
+## Installation locale
+
+```bash
+git clone https://github.com/sketchyfigaro/PwoGram.git
+cd PwoGram
+npm ci
+```
+
+Définir au minimum la variable `DATABASE_URL` avec une URI MySQL, par exemple dans l'environnement du serveur :
+
+```bash
+export DATABASE_URL='mysql://utilisateur:mot-de-passe@hote:3306/pwogram'
+export NODE_ENV=production
+export PUBLIC_ORIGIN='https://votre-domaine.example'
+```
+
+Ne commitez jamais un fichier `.env` réel. Le dépôt ignore les fichiers `.env` et `.env.*`; seuls des exemples sans secrets peuvent être versionnés.
+
+## Base de données
+
+Au démarrage, `server/db.js` crée les tables nécessaires et applique les migrations compatibles avec le schéma existant. La base doit donc être créée et le compte MySQL doit disposer des droits de création et de modification des tables.
+
+Vérifier la connexion :
+
+```bash
+npm run db:check
+```
+
+## Développement
+
+```bash
+npm run dev
+```
+
+Le serveur Vite de développement écoute par défaut sur le port `3000`.
+
+## Construction et démarrage en production
+
+```bash
+npm run build
+npm start
+```
+
+Le serveur Node sert le contenu construit dans `dist/` et écoute sur `PORT` (3000 par défaut). Un reverse proxy HTTPS comme Nginx, Caddy ou le proxy de votre hébergeur peut transmettre le trafic vers ce port.
+
+Une image Docker est également fournie :
+
+```bash
+docker build -t pwogram .
+docker run --rm -p 3000:3000 \
+  -e DATABASE_URL='mysql://utilisateur:mot-de-passe@hote:3306/pwogram' \
+  -e NODE_ENV=production \
+  -e PUBLIC_ORIGIN='https://votre-domaine.example' \
+  pwogram
+```
+
+Pour créer ou promouvoir le compte administrateur configuré par `ADMIN_EMAIL` :
+
+```bash
+export ADMIN_EMAIL='administrateur@example.com'
+npm run admin:grant
+```
+
+Le compte doit d'abord exister via l'inscription, sauf si l'installation prévoit une initialisation équivalente en base de données.
+
+## Variables d'environnement
+
+| Variable | Obligatoire | Rôle |
+| --- | --- | --- |
+| `DATABASE_URL` | Oui | URI de connexion MySQL/MariaDB. |
+| `DRIZZLE_DATABASE_URL` | Alternative | Nom alternatif accepté si `DATABASE_URL` n'est pas défini. |
+| `PORT` | Non | Port HTTP, `3000` par défaut. |
+| `NODE_ENV` | Recommandé en production | Active le comportement de cookie de session adapté à la production. |
+| `PUBLIC_ORIGIN` | Recommandé en production | Indique l'origine HTTPS publique de l'application. |
+| `ADMIN_EMAIL` | Non | Adresse qui reçoit le rôle administrateur lors de l'inscription. |
+
+## Dépendances à l'infrastructure Manus
+
+Le code applicatif exporté ne dépend pas d'une API Manus pour fonctionner. Il utilise Node.js, Vite, MySQL/MariaDB et les fonctionnalités standards du navigateur.
+
+Les éléments propres à l'environnement Manus sont limités à la configuration de projet et au manifeste `public/manus-routes.json`, qui peut être conservé sans empêcher un déploiement indépendant. Pour un hébergement autonome, il faut fournir soi-même le serveur Node, la base MySQL/MariaDB, les variables d'environnement, le stockage persistant des données et le HTTPS.
+
+Les affiches et preuves de paiement sont actuellement stockées dans MySQL sous forme de BLOB. Il faut donc prévoir des sauvegardes régulières de la base et une limite de taille adaptée à l'hébergement.
+
+## Sécurité avant mise en production
+
+- Utiliser HTTPS et ne jamais exposer `DATABASE_URL`.
+- Ne pas commiter de `.env`, de mots de passe, de clés API ou de dumps SQL contenant des données réelles.
+- Restreindre les droits du compte MySQL à la base PwoGram.
+- Configurer des sauvegardes et tester une restauration.
+- Remplacer les identifiants d'administration de démonstration par ceux du propriétaire.
+- Vérifier la politique de stockage et de conservation des affiches et preuves de paiement.
+
+## Licence et déploiement
+
+Aucune licence open source n'est déclarée dans cette version. Ajoutez une licence avant une redistribution publique si nécessaire. Le nom de domaine personnalisé doit pointer vers le reverse proxy ou l'hébergeur qui exécute `npm start`, avec `PUBLIC_ORIGIN` configurée sur l'URL HTTPS finale.
