@@ -126,4 +126,18 @@ Les affiches et preuves de paiement sont actuellement stockées dans MySQL sous 
 
 ## Licence et déploiement
 
-Aucune licence open source n'est déclarée dans cette version. Ajoutez une licence avant une redistribution publique si nécessaire. Le nom de domaine personnalisé doit pointer vers le reverse proxy ou l'hébergeur qui exécute `npm start`, avec `PUBLIC_ORIGIN` configurée sur l'URL HTTPS finale.
+PwoGram est distribué sous licence MIT. Le texte complet se trouve dans [`LICENSE`](./LICENSE).
+
+### Domaine `www.pwogramayiti.ht`
+
+Le dépôt GitHub est public, mais GitHub Pages ne peut pas héberger PwoGram seul : l'application nécessite le serveur Node.js, les routes d'authentification/API et MySQL/MariaDB. GitHub Pages est donc volontairement désactivé afin de ne pas publier une version statique incomplète.
+
+Pour utiliser `https://www.pwogramayiti.ht`, il faut d'abord déployer le conteneur ou le serveur Node sur un hébergeur compatible, puis :
+
+1. faire pointer `www.pwogramayiti.ht` vers le reverse proxy ou l'hébergeur avec un enregistrement DNS `CNAME` ou `A` fourni par cet hébergeur ;
+2. activer un certificat TLS/HTTPS pour le domaine ;
+3. définir `PUBLIC_ORIGIN=https://www.pwogramayiti.ht` dans l'environnement du serveur ;
+4. configurer `DATABASE_URL` et les sauvegardes MySQL ;
+5. vérifier `/health`, l'inscription promoteur, l'essai gratuit et la validation d'un événement avant de partager le domaine.
+
+Le nom de domaine doit être enregistré et contrôlé par le propriétaire. GitHub ne peut pas créer le domaine, modifier les DNS du registre `.ht` ou exécuter le backend Node/MySQL sans un hébergeur externe. Une fois le site réellement déployé et le DNS configuré, l'URL pourra être ajoutée comme page d'accueil du dépôt GitHub.
