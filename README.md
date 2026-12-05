@@ -86,7 +86,7 @@ Le compte doit d'abord exister via l'inscription, sauf si l'installation prévoi
 
 ## Essai promoteur
 
-Chaque nouveau compte créé avec le rôle `promoter` reçoit automatiquement un essai unique de 30 jours calendaires à la date de son inscription. Les dates de début, de fin et le statut sont conservés dans la table `promoter_trials`.
+Chaque nouveau compte créé avec le rôle `promoter` reçoit automatiquement un essai unique de 90 jours calendaires (trois mois) à la date de son inscription. Les dates de début, de fin et le statut sont conservés dans la table `promoter_trials`.
 
 Pendant l'essai, toutes les fonctionnalités restent accessibles, y compris les formules payantes `gold`, `red` et `blue`, les placements sponsorisés et les paiements MonCash/NatCash. L'expiration met seulement le statut de l'essai à `expired` : le compte, les événements, l'historique et les statistiques ne sont pas supprimés et aucune fonctionnalité n'est bloquée par cette expiration.
 
@@ -104,6 +104,8 @@ Le tableau promoteur affiche le temps restant et les alertes internes J-7, J-3 e
 | `PRIMARY_SITE_EMAIL` | Non | Adresse principale de PwoGram : `pwogramhaiti@gmail.com`. |
 | `RECOVERY_EMAIL` | Non | Adresse secondaire/récupération : `realsketchy7@gmail.com`. |
 | `ADMIN_EMAIL` | Non | Adresse qui reçoit le rôle administrateur lors de l'inscription ; par défaut l'adresse de récupération. |
+
+Les coordonnées publiques de PwoGram sont `pwogramhaiti@gmail.com` (adresse principale), `realsketchy7@gmail.com` (adresse secondaire/récupération), MonCash `+509 31 30 4479` et NatCash `+509 41 50 1468`. Les numéros de paiement sont affichés dans le formulaire lorsqu'une formule payante est sélectionnée.
 
 Un modèle sans secret est fourni dans `.env.example`. Les variables SMTP/API sont volontairement vides : l'envoi d'e-mails nécessite un fournisseur externe, une authentification et une configuration DNS SPF/DKIM/DMARC.
 

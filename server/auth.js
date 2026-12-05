@@ -4,7 +4,7 @@ import { query, ready } from './db.js';
 const PRIMARY_SITE_EMAIL = (process.env.PRIMARY_SITE_EMAIL || 'pwogramhaiti@gmail.com').trim().toLowerCase();
 const RECOVERY_EMAIL = (process.env.RECOVERY_EMAIL || 'realsketchy7@gmail.com').trim().toLowerCase();
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || RECOVERY_EMAIL).trim().toLowerCase();
-const PROMOTER_TRIAL_DAYS = 30;
+const PROMOTER_TRIAL_DAYS = 90;
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30;
 const MAX_BODY_BYTES = 32 * 1024;
 const crossSite = Boolean(process.env.MANUS_PROJECT_ID || process.env.PUBLIC_ORIGIN || process.env.NODE_ENV === 'production');
