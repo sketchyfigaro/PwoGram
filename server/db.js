@@ -44,4 +44,19 @@ export const ready = (async () => {
 })();
 
 export async function query(sql, params = []) { await ready; return pool.execute(sql, params); }
+export async function withTransaction(callback) {
+  await ready;
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const result = await callback(connection);
+    await connection.commit();
+    return result;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
 export async function closeDb() { await pool.end(); }
