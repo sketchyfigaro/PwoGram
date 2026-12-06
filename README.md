@@ -13,6 +13,10 @@ PwoGram est une plateforme web bilingue Kreyòl ayisyen / Français pour découv
 - Tableau administrateur et statistiques sans données personnelles des visiteurs.
 - Actions WhatsApp, Instagram, partage mobile et ajout au calendrier.
 
+### Origine des publications
+
+Chaque événement conserve son origine en base dans `publication_source` : `organizer` pour une soumission faite par un promoteur et `pwogram` pour un événement référencé directement par l'administration. La fiche publique affiche cette distinction dans la langue active. Un événement référencé par PwoGram indique que PwoGram assure uniquement le référencement et la visibilité, et peut afficher le véritable organisateur et ses coordonnées lorsqu'ils sont connus. Ces événements sont créés en formule `standard`, non sponsorisée et non payante ; ils ne contournent donc ni les règles de placement ni la validation des événements soumis par les promoteurs.
+
 ## Prérequis
 
 - Node.js 22 ou version compatible avec les dépendances du projet.
