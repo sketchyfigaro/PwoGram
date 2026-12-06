@@ -90,7 +90,9 @@ Chaque nouveau compte créé avec le rôle `promoter` reçoit automatiquement un
 
 Pendant l'essai, toutes les fonctionnalités restent accessibles, y compris les formules payantes `gold`, `red` et `blue`, les placements sponsorisés et les paiements MonCash/NatCash. L'expiration met seulement le statut de l'essai à `expired` : le compte, les événements, l'historique et les statistiques ne sont pas supprimés et aucune fonctionnalité n'est bloquée par cette expiration.
 
-Le tableau promoteur affiche le temps restant et les alertes internes J-7, J-3 et J-1. Le tableau administrateur permet de consulter les essais actifs et expirés. Les e-mails automatiques ne sont pas activés tant qu'un fournisseur SMTP/API n'est pas configuré et testé.
+Le tableau promoteur affiche le temps restant et les alertes internes J-7, J-3 et J-1. Le serveur exécute aussi un worker toutes les 15 minutes : il expire les placements arrivés à terme, retire les événements passés selon les interrupteurs du tableau administrateur et envoie une seule fois les rappels J-7, J-3, J-1 de l'essai ou de l'expiration d'un placement. Les événements et comptes restent conservés après l'expiration de l'essai.
+
+Les visiteurs peuvent signaler une fiche publique approuvée sans créer de compte et sans transmettre de donnée personnelle. Le signalement arrive dans le tableau administrateur et son retrait ou sa réouverture reste manuel.
 
 ## Variables d'environnement
 
@@ -104,10 +106,15 @@ Le tableau promoteur affiche le temps restant et les alertes internes J-7, J-3 e
 | `PRIMARY_SITE_EMAIL` | Non | Adresse principale de PwoGram : `pwogramhaiti@gmail.com`. |
 | `RECOVERY_EMAIL` | Non | Adresse secondaire/récupération : `realsketchy7@gmail.com`. |
 | `ADMIN_EMAIL` | Non | Adresse qui reçoit le rôle administrateur lors de l'inscription ; par défaut l'adresse de récupération. |
+| `SMTP_HOST` | Pour les e-mails | Serveur SMTP, par exemple `smtp.gmail.com`. |
+| `SMTP_PORT` | Pour les e-mails | Port SMTP, généralement `587` ou `465`. |
+| `SMTP_USER` | Pour les e-mails | Identifiant du fournisseur SMTP. |
+| `SMTP_PASSWORD` | Pour les e-mails | Mot de passe d'application ou secret SMTP ; jamais le mot de passe Gmail normal. |
+| `SMTP_FROM` | Pour les e-mails | Adresse d'expédition autorisée. |
 
 Les coordonnées publiques de PwoGram sont `pwogramhaiti@gmail.com` (adresse principale), `realsketchy7@gmail.com` (adresse secondaire/récupération), MonCash `+509 31 30 4479` et NatCash `+509 41 50 1468`. Les numéros de paiement sont affichés dans le formulaire lorsqu'une formule payante est sélectionnée.
 
-Un modèle sans secret est fourni dans `.env.example`. Les variables SMTP/API sont volontairement vides : l'envoi d'e-mails nécessite un fournisseur externe, une authentification et une configuration DNS SPF/DKIM/DMARC.
+Un modèle sans secret est fourni dans `.env.example`. Dans Manus, les cinq variables SMTP sont stockées dans les secrets du projet et ne sont pas incluses dans GitHub. Les notifications sont non bloquantes : une panne SMTP ne supprime ni ne bloque une soumission, une validation ou un paiement. Gmail doit utiliser un mot de passe d'application et la délivrabilité nécessite idéalement SPF/DKIM/DMARC.
 
 ## Dépendances à l'infrastructure Manus
 

@@ -2,10 +2,12 @@ import { randomUUID } from 'node:crypto';
 import Busboy from 'busboy';
 import { query, ready, withTransaction } from './db.js';
 import { currentUser, fail, readBody, requireSameOrigin, requireUser, sendJson } from './auth.js';
+import { notificationText, notifyAdmins, notifyPromoter } from './mailer.js';
 import { departments } from '../src/data.js';
 
 const actions = new Set(['view', 'whatsapp', 'instagram', 'share', 'schedule']);
 const clickTypes = new Set(['vue', 'whatsapp', 'instagram', 'pataje', 'google', 'apple', 'outlook']);
+const reportCategories = new Set(['incorrect_info', 'unsafe', 'spam', 'other']);
 const tiers = { gold: { label: 'Gwo evènman', capacity: 3, days: 0 }, red: { label: 'Sponsorisé', capacity: null, days: 15 }, blue: { label: 'Sponsorisé', capacity: null, days: 22 }, standard: { label: 'Gratis', capacity: null, days: 0 } };
 function nowSQL() { return new Date().toISOString().slice(0, 19).replace('T', ' '); }
 function safeText(value, max) { return String(value || '').trim().slice(0, max); }
@@ -20,6 +22,17 @@ function detectPosterMime(buffer) {
   if (buffer.subarray(0, 5).toString('ascii') === '%PDF-') return 'application/pdf';
   return null;
 }
+
+function hasSpam(value) {
+  const text = String(value || '');
+  const links = text.match(/https?:\/\//gi) || [];
+  return /<\/?script\b|javascript:|data:text\/html|<iframe\b/i.test(text) || links.length > 3 || /(.)\1{14,}/u.test(text);
+}
+
+function automationSettings(rows) {
+  return Object.fromEntries(rows.map((row) => [row.setting_key, Boolean(row.enabled)]));
+}
+
 function readMultipart(req) {
   return new Promise((resolve, reject) => {
     let parser;
@@ -48,10 +61,46 @@ function publicEvent(row) {
   const poster = row.poster_mime ? { url: `/api/events/${encodeURIComponent(row.id)}/poster`, type: posterType, uploaded: true, name: row.poster_name, alt: { kre: `Afich ${row.name_kre}`, fr: `Affiche ${row.name_fr}` } } : { kre: '/posters/p1.svg', fr: '/posters/fr/p1.svg', type: 'image', alt: { kre: `Afich ${row.name_kre}`, fr: `Affiche ${row.name_fr}` } };
   return { id: row.id, name: { kre: row.name_kre, fr: row.name_fr }, description: { kre: row.description_kre, fr: row.description_fr }, date: row.event_date, time: row.event_time || '', endTime: row.end_time || '', allDay: Boolean(row.all_day), department: row.department || '', city: row.city || '', zone: row.zone || '', price: { kre: row.price_kre, fr: row.price_fr }, whatsapp: row.whatsapp_phone || '', instagram: row.instagram_url || '', categories: JSON.parse(row.categories_json || '[]'), online: Boolean(row.online), poster };
 }
-async function runAutomations() {
-  await query("UPDATE events SET paid_status = 'expired' WHERE tier_expires_at IS NOT NULL AND tier_expires_at <= NOW() AND paid_status = 'confirmed'");
-  await query("UPDATE events SET status = 'rejected' WHERE event_date < CURDATE() AND status = 'approved'");
-  await query("UPDATE promoter_trials SET status = 'expired' WHERE status = 'active' AND ends_at <= NOW()");
+export async function runAutomations() {
+  const [[lock]] = await query("SELECT GET_LOCK('pwogram_automation_v1', 0) AS acquired");
+  if (!Number(lock?.acquired)) return;
+  try {
+    const [settingRows] = await query('SELECT setting_key, enabled FROM automation_settings');
+    const settings = automationSettings(settingRows);
+    if (settings.expire_placements) await query("UPDATE events SET paid_status = 'expired' WHERE tier_expires_at IS NOT NULL AND tier_expires_at <= NOW() AND paid_status = 'confirmed'");
+    if (settings.remove_past_events) await query("UPDATE events SET status = 'rejected' WHERE event_date < CURDATE() AND status = 'approved'");
+    await query("UPDATE promoter_trials SET status = 'expired' WHERE status = 'active' AND ends_at <= NOW()");
+
+    if (settings.send_reminders) {
+      const [trialRows] = await query("SELECT pt.promoter_id, u.email, GREATEST(0, DATEDIFF(pt.ends_at, NOW())) AS days_remaining FROM promoter_trials pt JOIN users u ON u.id = pt.promoter_id WHERE pt.status = 'active' AND DATEDIFF(pt.ends_at, NOW()) IN (7, 3, 1)");
+      for (const trial of trialRows) {
+        const dueKey = `trial-${Number(trial.days_remaining)}`;
+        const [inserted] = await query('INSERT IGNORE INTO automation_notifications (kind, entity_id, due_key, created_at) VALUES (?, ?, ?, ?)', ['trial_reminder', trial.promoter_id, dueKey, nowSQL()]);
+        if (inserted.affectedRows) void notifyPromoter(trial.email, 'PwoGram — rappel de votre essai gratuit / Rapèl sou esè gratis ou a', notificationText({
+          titleFr: `Votre essai gratuit expire dans ${Number(trial.days_remaining)} jour(s).`,
+          titleKre: `Esè gratis ou a ap fini nan ${Number(trial.days_remaining)} jou.`,
+          detailsFr: 'Connectez-vous à votre espace promoteur pour suivre vos événements et vos demandes.',
+          detailsKre: 'Konekte nan espas pwomotè ou a pou suiv evènman ak demann ou yo.',
+        }));
+      }
+
+      const [placementRows] = await query("SELECT e.id, e.name_fr, e.name_kre, e.tier_expires_at, u.email FROM events e JOIN users u ON u.id = e.owner_id WHERE e.paid_status = 'confirmed' AND e.tier_expires_at > NOW() AND e.tier_expires_at <= DATE_ADD(NOW(), INTERVAL 1 DAY)");
+      for (const event of placementRows) {
+        const dueKey = String(event.tier_expires_at);
+        const [inserted] = await query('INSERT IGNORE INTO automation_notifications (kind, entity_id, due_key, created_at) VALUES (?, ?, ?, ?)', ['placement_reminder', event.id, dueKey, nowSQL()]);
+        if (inserted.affectedRows) void notifyPromoter(event.email, 'PwoGram — expiration prochaine / Plas ou a pral fini', notificationText({
+          titleFr: 'Votre placement payant expire dans moins de 24 heures.',
+          titleKre: 'Plas peye ou a ap fini nan mwens pase 24 èdtan.',
+          eventNameFr: event.name_fr,
+          eventNameKre: event.name_kre,
+          detailsFr: 'Consultez votre tableau promoteur pour connaître la date d’expiration.',
+          detailsKre: 'Gade tablo pwomotè ou a pou wè dat plas la ap fini.',
+        }));
+      }
+    }
+  } finally {
+    await query("SELECT RELEASE_LOCK('pwogram_automation_v1')");
+  }
 }
 
 function trialNotice(trial) {
@@ -70,6 +119,26 @@ async function track(req, res) {
 }
 
 async function trackClick(req, res) { const body = await readBody(req); const eventId = safeText(body.eventId, 80); const type = safeText(body.type, 20); if (!eventId || !clickTypes.has(type)) return fail(res, 400, 'invalid_click'); await query('INSERT INTO clics (event_id, type, created_at) VALUES (?, ?, ?)', [eventId, type, nowSQL()]); return sendJson(res, 201, { ok: true }); }
+
+async function createPublicReport(req, res) {
+  if (!requireSameOrigin(req, res)) return;
+  const body = await readBody(req);
+  const eventId = safeText(body.eventId, 80);
+  const category = reportCategories.has(body.category) ? body.category : 'other';
+  const note = safeText(body.note, 500);
+  if (!eventId || note.length < 5) return fail(res, 400, 'invalid_report');
+  const [[event]] = await query("SELECT id, name_fr, name_kre FROM events WHERE id = ? AND status = 'approved' AND event_date >= CURDATE()", [eventId]);
+  if (!event) return fail(res, 404, 'event_not_found');
+  const reportId = randomUUID();
+  await query('INSERT INTO reports (id, event_id, category, note, status, created_at) VALUES (?, ?, ?, ?, \'open\', ?)', [reportId, eventId, category, note, nowSQL()]);
+  void notifyAdmins('PwoGram — nouveau signalement / Nouvo siy alman', notificationText({
+    titleFr: `Un nouveau signalement concerne l’événement « ${event.name_fr} ».`,
+    titleKre: `Gen yon nouvo siy alman sou evènman « ${event.name_kre} ».`,
+    detailsFr: `Catégorie : ${category}. Note : ${note}`,
+    detailsKre: `Kategori : ${category}. Nòt : ${note}`,
+  }));
+  return sendJson(res, 201, { ok: true, id: reportId, status: 'open' });
+}
 
 async function publicEvents(req, res) { const [rows] = await query("SELECT id, name_kre, name_fr, description_kre, description_fr, event_date, event_time, end_time, all_day, department, city, zone, price_kre, price_fr, whatsapp_phone, instagram_url, categories_json, online, poster_mime, poster_name FROM events WHERE status = 'approved' AND event_date >= CURDATE() ORDER BY event_date ASC, event_time ASC, created_at ASC"); return sendJson(res, 200, { ok: true, events: rows.map(publicEvent) }); }
 async function servePoster(req, res, id) { const [[row]] = await query('SELECT poster_blob, poster_mime, poster_name, poster_size FROM events WHERE id = ? AND status = \'approved\'', [id]); if (!row?.poster_blob || !row.poster_mime) { res.writeHead(404); res.end('Poster not found'); return; } res.writeHead(200, { 'Content-Type': row.poster_mime, 'Content-Length': row.poster_size || row.poster_blob.length, 'Content-Disposition': `inline; filename="${String(row.poster_name || 'poster').replace(/[^A-Za-z0-9._-]/g, '_')}"`, 'Cache-Control': 'public, max-age=3600' }); res.end(row.poster_blob); }
@@ -96,7 +165,7 @@ async function createEvent(req, res) {
   const { fields: body, files } = await readMultipart(req); const poster = files.posterFile; const paymentProof = files.paymentProofFile; const id = `${Date.now()}-${randomUUID().slice(0, 8)}`; let categories = [];
   try { categories = JSON.parse(body.categories || '[]'); } catch { categories = []; }
   categories = Array.isArray(categories) ? categories.slice(0, 3).map((item) => safeText(item, 40)) : [];
-  const nameKre = safeText(body.nameKre, 180); const nameFr = safeText(body.nameFr, 180); const allDay = body.allDay === 'true'; const online = body.online === 'true'; const department = safeText(body.department, 80); const city = safeText(body.city, 120); if (!nameKre || !nameFr || !body.date || (!body.time && !allDay)) return fail(res, 400, 'missing_event_fields'); if (!online && !validPlace(department, city)) return fail(res, 400, 'missing_place'); const whatsapp = normalizePhone(body.whatsappPhone); const instagram = normalizeInstagram(body.instagram); if (body.whatsappPhone && !whatsapp) return fail(res, 400, 'invalid_whatsapp'); if (body.instagram && !instagram) return fail(res, 400, 'invalid_instagram');
+  const nameKre = safeText(body.nameKre, 180); const nameFr = safeText(body.nameFr, 180); const allDay = body.allDay === 'true'; const online = body.online === 'true'; const department = safeText(body.department, 80); const city = safeText(body.city, 120); if (!nameKre || !nameFr || !body.date || (!body.time && !allDay)) return fail(res, 400, 'missing_event_fields'); if (!online && !validPlace(department, city)) return fail(res, 400, 'missing_place'); const whatsapp = normalizePhone(body.whatsappPhone); const instagram = normalizeInstagram(body.instagram); if (body.whatsappPhone && !whatsapp) return fail(res, 400, 'invalid_whatsapp'); if (body.instagram && !instagram) return fail(res, 400, 'invalid_instagram'); if (hasSpam(nameKre) || hasSpam(nameFr) || hasSpam(body.descriptionKre) || hasSpam(body.descriptionFr)) return fail(res, 400, 'spam_detected');
   let posterData = { buffer: null, mime: null, name: null, size: null }; if (poster?.buffer?.length) { const detectedMime = detectPosterMime(poster.buffer); if (!detectedMime) return fail(res, 400, 'invalid_file_format'); posterData = { buffer: poster.buffer, mime: detectedMime, name: poster.filename || 'poster', size: poster.buffer.length }; }
   const paidTier = ['gold', 'red', 'blue'].includes(body.tier); let paymentData = null;
   if (paidTier) {
@@ -110,6 +179,14 @@ async function createEvent(req, res) {
     await connection.execute(`INSERT INTO events (id, owner_id, name_kre, name_fr, description_kre, description_fr, event_date, event_time, end_time, all_day, department, city, zone, price_kre, price_fr, whatsapp_phone, instagram_url, categories_json, online, poster_blob, poster_mime, poster_name, poster_size, poster_uploaded_at, status, requested_tier, paid_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`, [id, user.id, nameKre, nameFr, safeText(body.descriptionKre, 2000), safeText(body.descriptionFr, 2000), body.date, allDay ? null : safeText(body.time, 20), allDay ? null : safeText(body.endTime, 20) || null, allDay ? 1 : 0, online ? null : department, online ? null : city, online ? null : safeText(body.zone, 120) || null, safeText(body.priceKre, 80) || 'Gratis', safeText(body.priceFr, 80) || 'Gratuit', whatsapp, instagram, JSON.stringify(categories), online ? 1 : 0, posterData.buffer, posterData.mime, posterData.name, posterData.size, posterData.buffer ? nowSQL() : null, paidTier ? body.tier : 'standard', paidTier ? 'pending' : 'unpaid', nowSQL()]);
     if (paymentData) await connection.execute('INSERT INTO payment_proofs (id, event_id, promoter_id, amount_declared, payment_method, transaction_reference, proof_blob, proof_mime, proof_name, proof_size, status, submitted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'pending_verification\', ?)', [randomUUID(), id, user.id, paymentData.amount, paymentData.method, paymentData.reference, paymentData.buffer, paymentData.mime, paymentData.name, paymentData.size, nowSQL()]);
   });
+  void notifyAdmins('PwoGram — nouvelle soumission / Nouvo soumèt', notificationText({
+    titleFr: 'Un promoteur a soumis un nouvel événement à valider.',
+    titleKre: 'Yon pwomotè soumèt yon nouvo evènman pou validasyon.',
+    eventNameFr: nameFr,
+    eventNameKre: nameKre,
+    detailsFr: `Statut : en attente. Formule : ${body.tier || 'standard'}. Promoteur : ${user.email}`,
+    detailsKre: `Estati : ann atant. Fòmil : ${body.tier || 'standard'}. Pwomotè : ${user.email}`,
+  }));
   return sendJson(res, 201, { ok: true, id, status: 'pending', whatsapp, instagram, poster: Boolean(posterData.buffer), paymentProof: Boolean(paymentData) });
 }
 
@@ -127,10 +204,10 @@ async function adminOverview(req, res) {
   return sendJson(res, 200, { ok: true, summary: { pending: Number(pending.count), paid: Number(paid.count), visitsToday: Number(visits.count), reports: Number(reports.count) }, events, reports: reportRows, trials, settings: Object.fromEntries(settings.map((row) => [row.setting_key, Boolean(row.enabled)])), tiers });
 }
 
-async function adminEventAction(req, res, id) { if (!requireSameOrigin(req, res)) return; if (!await requireUser(req, res, ['admin'])) return; const body = await readBody(req); const status = ['approved', 'rejected'].includes(body.status) ? body.status : null; if (!status) return fail(res, 400, 'invalid_status'); const [[event]] = await query('SELECT id FROM events WHERE id = ?', [id]); if (!event) return fail(res, 404, 'event_not_found'); await query('UPDATE events SET status = ? WHERE id = ?', [status, id]); return sendJson(res, 200, { ok: true, status }); }
+async function adminEventAction(req, res, id) { if (!requireSameOrigin(req, res)) return; const admin = await requireUser(req, res, ['admin']); if (!admin) return; const body = await readBody(req); const status = ['approved', 'rejected'].includes(body.status) ? body.status : null; if (!status) return fail(res, 400, 'invalid_status'); const [[event]] = await query('SELECT e.id, e.name_fr, e.name_kre, u.email AS owner_email FROM events e LEFT JOIN users u ON u.id = e.owner_id WHERE e.id = ?', [id]); if (!event) return fail(res, 404, 'event_not_found'); await query('UPDATE events SET status = ? WHERE id = ?', [status, id]); if (event.owner_email) void notifyPromoter(event.owner_email, `PwoGram — statut de votre événement / Estati evènman ou a : ${status}`, notificationText({ titleFr: status === 'approved' ? 'Votre événement a été approuvé.' : 'Votre événement a été refusé.', titleKre: status === 'approved' ? 'Yo apwouve evènman ou a.' : 'Yo refize evènman ou a.', eventNameFr: event.name_fr, eventNameKre: event.name_kre, detailsFr: status === 'approved' ? 'Il est maintenant éligible à la publication selon les règles de PwoGram.' : 'Consultez votre espace promoteur pour suivre la demande.', detailsKre: status === 'approved' ? 'Kounye a li kapab parèt sou PwoGram selon règ yo.' : 'Gade espas pwomotè ou a pou suiv demann lan.' })); return sendJson(res, 200, { ok: true, status }); }
 async function adminReportAction(req, res, id) { if (!requireSameOrigin(req, res)) return; if (!await requireUser(req, res, ['admin'])) return; const body = await readBody(req); const status = ['removed', 'resolved', 'open'].includes(body.status) ? body.status : null; if (!status) return fail(res, 400, 'invalid_status'); const [[report]] = await query('SELECT id FROM reports WHERE id = ?', [id]); if (!report) return fail(res, 404, 'report_not_found'); await query('UPDATE reports SET status = ? WHERE id = ?', [status, id]); return sendJson(res, 200, { ok: true, status }); }
 async function adminAutomation(req, res) { if (!requireSameOrigin(req, res)) return; if (!await requireUser(req, res, ['admin'])) return; const body = await readBody(req); const key = safeText(body.key, 80); if (!key) return fail(res, 400, 'invalid_setting'); await query('INSERT INTO automation_settings (setting_key, enabled, updated_at) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), updated_at = VALUES(updated_at)', [key, body.enabled ? 1 : 0, nowSQL()]); return sendJson(res, 200, { ok: true }); }
-async function adminPayment(req, res) { if (!requireSameOrigin(req, res)) return; const user = await requireUser(req, res, ['admin']); if (!user) return; const body = await readBody(req); const eventId = safeText(body.eventId, 80); const tier = ['gold', 'red', 'blue'].includes(body.tier) ? body.tier : null; if (!eventId) return fail(res, 400, 'event_required'); if (!tier) return fail(res, 400, 'paid_tier_required'); const [[event]] = await query('SELECT id, status, event_date FROM events WHERE id = ?', [eventId]); if (!event) return fail(res, 404, 'event_not_found'); if (event.status === 'rejected') return fail(res, 409, 'event_rejected'); if (tier === 'gold') { const [[activeGold]] = await query("SELECT COUNT(*) AS count FROM events WHERE requested_tier = 'gold' AND paid_status = 'confirmed' AND tier_expires_at > NOW() AND id <> ?", [eventId]); if (Number(activeGold.count) >= tiers.gold.capacity) return fail(res, 409, 'gold_capacity_reached'); } const expires = tier === 'gold' ? `${event.event_date} 23:59:59` : new Date(Date.now() + tiers[tier].days * 86400000).toISOString().slice(0, 19).replace('T', ' '); await query('UPDATE events SET paid_status = \'confirmed\', requested_tier = ?, tier_expires_at = ? WHERE id = ?', [tier, expires, eventId]); await query("UPDATE payment_proofs SET status = 'confirmed', reviewed_at = ?, reviewed_by = ? WHERE event_id = ? AND status = 'pending_verification'", [nowSQL(), user.id, eventId]); return sendJson(res, 200, { ok: true, expiresAt: expires }); }
+async function adminPayment(req, res) { if (!requireSameOrigin(req, res)) return; const user = await requireUser(req, res, ['admin']); if (!user) return; const body = await readBody(req); const eventId = safeText(body.eventId, 80); const tier = ['gold', 'red', 'blue'].includes(body.tier) ? body.tier : null; if (!eventId) return fail(res, 400, 'event_required'); if (!tier) return fail(res, 400, 'paid_tier_required'); const [[event]] = await query('SELECT id, status, event_date, name_fr, name_kre, u.email AS owner_email FROM events e LEFT JOIN users u ON u.id = e.owner_id WHERE e.id = ?', [eventId]); if (!event) return fail(res, 404, 'event_not_found'); if (event.status === 'rejected') return fail(res, 409, 'event_rejected'); if (tier === 'gold') { const [[activeGold]] = await query("SELECT COUNT(*) AS count FROM events WHERE requested_tier = 'gold' AND paid_status = 'confirmed' AND tier_expires_at > NOW() AND id <> ?", [eventId]); if (Number(activeGold.count) >= tiers.gold.capacity) return fail(res, 409, 'gold_capacity_reached'); } const expires = tier === 'gold' ? `${event.event_date} 23:59:59` : new Date(Date.now() + tiers[tier].days * 86400000).toISOString().slice(0, 19).replace('T', ' '); await query('UPDATE events SET paid_status = \'confirmed\', requested_tier = ?, tier_expires_at = ? WHERE id = ?', [tier, expires, eventId]); await query("UPDATE payment_proofs SET status = 'confirmed', reviewed_at = ?, reviewed_by = ? WHERE event_id = ? AND status = 'pending_verification'", [nowSQL(), user.id, eventId]); if (event.owner_email) void notifyPromoter(event.owner_email, 'PwoGram — paiement confirmé / Peman konfime', notificationText({ titleFr: 'Votre paiement a été confirmé.', titleKre: 'Yo konfime peman ou a.', eventNameFr: event.name_fr, eventNameKre: event.name_kre, detailsFr: `Le placement ${tier} est actif jusqu’au ${expires}.`, detailsKre: `Plas ${tier} la aktif jouk ${expires}.` })); return sendJson(res, 200, { ok: true, expiresAt: expires }); }
 
 export async function handleApiRequest(req, res, next) {
   if (!req.url?.startsWith('/api/')) return next?.();
@@ -140,6 +217,7 @@ export async function handleApiRequest(req, res, next) {
     const url = new URL(req.url, 'http://localhost');
     if (req.method === 'POST' && url.pathname === '/api/analytics') return track(req, res);
     if (req.method === 'POST' && url.pathname === '/api/clics') return trackClick(req, res);
+    if (req.method === 'POST' && url.pathname === '/api/reports') return createPublicReport(req, res);
     if (req.method === 'GET' && url.pathname === '/api/events/public') return publicEvents(req, res);
     const posterMatch = url.pathname.match(/^\/api\/events\/([^/]+)\/poster$/); if (posterMatch && req.method === 'GET') return servePoster(req, res, posterMatch[1]);
     const adminPosterMatch = url.pathname.match(/^\/api\/admin\/events\/([^/]+)\/poster$/); if (adminPosterMatch && req.method === 'GET') return adminServePoster(req, res, adminPosterMatch[1]);

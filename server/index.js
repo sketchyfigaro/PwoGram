@@ -2,7 +2,7 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, resolve } from 'node:path';
 import { handleAuthRequest } from './auth.js';
-import { handleApiRequest } from './api.js';
+import { handleApiRequest, runAutomations } from './api.js';
 import { ready } from './db.js';
 
 const root = resolve(new URL('..', import.meta.url).pathname);
@@ -26,3 +26,6 @@ const server = createServer(async (req, res) => {
   } catch (error) { console.error('[server]', error); res.writeHead(500); res.end('Server error'); }
 });
 server.listen(port, '0.0.0.0', () => console.log(`PwoGram server listening on ${port}`));
+const automationInterval = 15 * 60 * 1000;
+void runAutomations().catch((error) => console.error('[automation]', error?.message || error));
+setInterval(() => runAutomations().catch((error) => console.error('[automation]', error?.message || error)), automationInterval).unref();
